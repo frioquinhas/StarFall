@@ -1,0 +1,276 @@
+// The player's pirate. Walks on ship decks (in the ship's own frame, so it rides along at any speed),
+// walks on planets, floats in open space with a jetpack, and takes the helm of any free ship.
+// The owning client simulates its pirate; everyone else interpolates.
+using Starfall.Ship;
+using Starfall.UI;
+using Starfall.World;
+using Unity.Collections;
+using Unity.Netcode;
+using UnityEngine;
+
+namespace Starfall.Net
+{
+    public enum PirateMode : byte { Free = 0, Deck = 1, Helm = 2 }
+
+    public struct PirateState : INetworkSerializeByMemcpy
+    {
+        public PirateMode Mode; public ulong Ship; public Vector3 Pos; public Quaternion Rot; public float Speed; public byte Air;
+    }
+
+    [DefaultExecutionOrder(-10)]
+    public sealed class PirateNet : NetworkBehaviour
+    {
+        public static PirateNet Local { get; private set; }
+        public static readonly System.Collections.Generic.List<PirateNet> All = new();
+
+        public NetworkVariable<PirateState> State = new(default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        public NetworkVariable<FixedString32Bytes> Nick = new(default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
+        public PirateMode Mode => mode;
+        public ShipNet Ship => ship;
+        public string NickName => Nick.Value.ToString();
+        public bool Grounded => grounded;
+        public Body StandingOn => standingOn;
+
+        PirateModel model;
+        // owner simulation
+        PirateMode mode = PirateMode.Free; ShipNet ship; Vector3 pos, vel; Quaternion facing = Quaternion.identity; bool grounded; Body standingOn;
+        ShipNet pendingHelm; float pendingSince;
+        Quaternion spaceFrame = Quaternion.identity;
+        bool started;
+
+        public override void OnNetworkSpawn()
+        {
+            All.Add(this);
+            if (!Application.isBatchMode)
+            {
+                var hue = (OwnerClientId * 0.161f + .02f) % 1f;
+                model = PirateModel.Build(transform, Color.HSVToRGB(hue, .65f, .55f));
+            }
+            if (IsOwner)
+            {
+                Local = this;
+                Nick.Value = new FixedString32Bytes(StarfallGame.PlayerName);
+                var rig = CameraRig.Instance; if (rig) { rig.Target = transform; rig.CurrentMode = CameraRig.Mode.OnFoot; }
+            }
+        }
+        public override void OnNetworkDespawn() { All.Remove(this); if (Local == this) Local = null; }
+
+        // server tells the owner which ship they start aboard
+        [Rpc(SendTo.Owner)]
+        public void StartAboardRpc(ulong shipId)
+        {
+            if (NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(shipId, out var no) && no.TryGetComponent(out ShipNet s))
+            {
+                ship = s; mode = PirateMode.Deck; pos = s.Model.BoardLocal; vel = Vector3.zero; facing = Quaternion.Euler(0, 180, 0);
+                if (CameraRig.Instance) CameraRig.Instance.Yaw = 180;
+                started = true;
+            }
+        }
+
+        void Update()
+        {
+            if (!IsSpawned) return;
+            float dt = Time.deltaTime;
+            if (IsOwner) OwnerTick(dt); else RemoteTick(dt);
+        }
+
+        void OwnerTick(float dt)
+        {
+            var U = Universe.Instance;
+            if (!started || U == null || !U.Ready) { WriteState(0); return; }
+            if (ship == null && mode != PirateMode.Free) { EnterFree(transform.position, Vector3.zero); }
+            switch (mode)
+            {
+                case PirateMode.Deck: DeckTick(dt); break;
+                case PirateMode.Free: FreeTick(dt, U); break;
+                case PirateMode.Helm: HelmTick(); break;
+            }
+            // pending helm request resolves when the server hands us the ship
+            if (pendingHelm)
+            {
+                if (pendingHelm.LocalPiloting)
+                {
+                    ship = pendingHelm; mode = PirateMode.Helm; pendingHelm = null;
+                    Hud.Toast("Tens o leme da " + ship.DisplayName + ". F para largar.");
+                }
+                else if (Time.time - pendingSince > 2.5f) { Hud.Toast("Alguém já está ao leme dessa nave."); pendingHelm = null; }
+            }
+            ApplyTransform();
+            UpdateCamera();
+        }
+
+        void DeckTick(float dt)
+        {
+            var sm = ship.Model; var rig = CameraRig.Instance;
+            var mv = GameInput.Move; float speed = GameInput.Sprint ? 8f : 4.5f;
+            var basis = Quaternion.Euler(0, rig ? rig.Yaw : 0, 0);
+            var want = basis * new Vector3(mv.x, 0, mv.y);
+            if (want.sqrMagnitude > 1) want.Normalize();
+            var flat = Vector3.Lerp(new Vector3(vel.x, 0, vel.z), want * speed, 1 - Mathf.Exp(-dt * (grounded ? 12 : 2)));
+            vel = new Vector3(flat.x, vel.y - 15f * dt, flat.z);
+            if (grounded && GameInput.Jump) { vel.y = 5.5f; grounded = false; }
+            pos += vel * dt;
+            if (want.sqrMagnitude > .01f) facing = Quaternion.Slerp(facing, Quaternion.LookRotation(want), dt * 12);
+
+            if (ShipBuilder.DeckHeight(sm, pos, out float h, out Vector3 clamped))
+            {
+                bool overRail = pos.y > h + .9f;   // a good jump clears the rail
+                if (!overRail) { pos.x = clamped.x; pos.z = clamped.z; }
+                if (pos.y <= h) { pos.y = h; vel.y = 0; grounded = true; } else if (pos.y > h + .05f) grounded = false;
+            }
+            else
+            {
+                // off the deck: into open space, keeping the ship's velocity
+                EnterFree(ship.transform.TransformPoint(pos), ship.Velocity + ship.transform.rotation * vel);
+                Hud.Toast("Saltaste borda fora! Usa o jetpack (Espaço / Ctrl) para voltar.");
+                return;
+            }
+            if (GameInput.Interact) TryHelm();
+        }
+
+        void FreeTick(float dt, Universe U)
+        {
+            var rig = CameraRig.Instance;
+            var body = U.Nearest(pos, out float surf);
+            var g = U.Gravity(pos);
+            bool nearGround = body != null && !body.IsStar && surf < 0.05f;
+            var up = body != null && surf < body.Radius * .5f ? (pos - body.Center).normalized : spaceFrame * Vector3.up;
+            var mv = GameInput.Move;
+
+            if (nearGround)
+            {
+                // walking on a planet: gravity points to its centre
+                standingOn = body; grounded = true;
+                var basis = rig ? rig.MoveBasis : Quaternion.identity;
+                var fwd = Vector3.ProjectOnPlane(basis * Vector3.forward, up).normalized; var right = Vector3.Cross(up, fwd);
+                var want = (fwd * mv.y + right * mv.x); if (want.sqrMagnitude > 1) want.Normalize();
+                float speed = GameInput.Sprint ? 9f : 5f;
+                var tangential = Vector3.ProjectOnPlane(vel, up);
+                tangential = Vector3.Lerp(tangential, want * speed, 1 - Mathf.Exp(-dt * 10));
+                vel = tangential;
+                if (GameInput.Jump) vel += up * 6f;
+                if (want.sqrMagnitude > .01f) facing = Quaternion.Slerp(facing, Quaternion.LookRotation(want, up), dt * 12);
+                else facing = Quaternion.LookRotation(Vector3.ProjectOnPlane(facing * Vector3.forward, up).normalized, up);
+            }
+            else
+            {
+                grounded = false; standingOn = null;
+                // jetpack: camera-relative thrust; gentle stabiliser so EVA stays controllable
+                var cam = rig ? rig.transform : null;
+                var f = cam ? cam.forward : Vector3.forward; var r = cam ? cam.right : Vector3.right;
+                var thrust = (f * mv.y + r * mv.x + up * GameInput.Vertical);
+                float power = GameInput.Sprint ? 18f : 7f;
+                vel += (thrust * power + g) * dt;
+                if (thrust.sqrMagnitude < .01f) vel *= Mathf.Exp(-dt * .15f);
+                var faceDir = Vector3.ProjectOnPlane(cam ? cam.forward : facing * Vector3.forward, up);
+                if (faceDir.sqrMagnitude > .01f) facing = Quaternion.Slerp(facing, Quaternion.LookRotation(faceDir.normalized, up), dt * 4);
+            }
+            pos += vel * dt;
+            if (body != null && !body.IsStar)
+            {
+                var d = pos - body.Center; float dist = d.magnitude;
+                if (dist < body.Radius) { pos = body.Center + d / dist * body.Radius; float vn = Vector3.Dot(vel, d / dist); if (vn < 0) vel -= d / dist * vn; }
+            }
+            if (body != null && body.IsStar && surf < body.Radius * .3f) Hud.Toast("O calor da estrela está a queimar o teu casaco!");
+
+            // land on any ship deck we drift onto
+            foreach (var s in ShipNet.All)
+            {
+                if (s.Model == null) continue;
+                var local = s.transform.InverseTransformPoint(pos);
+                if (local.sqrMagnitude > s.Model.Radius * s.Model.Radius) continue;
+                if (ShipBuilder.DeckHeight(s.Model, local, out float h, out _) && local.y > h - .4f && local.y < h + 1.6f)
+                {
+                    var relVel = Quaternion.Inverse(s.transform.rotation) * (vel - s.Velocity);
+                    if (relVel.y <= 1f) { ship = s; mode = PirateMode.Deck; pos = new Vector3(local.x, h, local.z); vel = new Vector3(relVel.x, 0, relVel.z) * .3f; grounded = true; facing = Quaternion.Inverse(s.transform.rotation) * facing; facing = Quaternion.Euler(0, facing.eulerAngles.y, 0); Hud.Toast("A bordo da " + s.DisplayName); return; }
+                }
+            }
+            if (GameInput.Interact) TryHelm();
+        }
+
+        void HelmTick()
+        {
+            if (!ship.LocalPiloting) { LeaveHelmLocal(); return; }
+            pos = ship.Model.HelmLocal; facing = Quaternion.Euler(0, 180, 0);
+            if (GameInput.Interact) { ship.LeaveHelmRpc(); LeaveHelmLocal(); }
+        }
+
+        void LeaveHelmLocal()
+        {
+            mode = PirateMode.Deck; pos = ship.Model.BoardLocal; vel = Vector3.zero; grounded = true;
+            if (CameraRig.Instance) CameraRig.Instance.Yaw = 180;
+        }
+
+        void TryHelm()
+        {
+            ShipNet best = null; float bestD = 3.2f;
+            var wp = transform.position;
+            foreach (var s in ShipNet.All) { if (s.Model == null) continue; float d = Vector3.Distance(wp, s.HelmWorld); if (d < bestD) { bestD = d; best = s; } }
+            if (best == null) return;
+            if (best.Pilot.Value != ShipNet.NoPilot && !best.LocalPiloting) { Hud.Toast("Alguém já está ao leme."); return; }
+            pendingHelm = best; pendingSince = Time.time;
+            best.RequestHelmRpc();
+        }
+
+        public ShipNet HelmInReach()
+        {
+            var wp = transform.position;
+            foreach (var s in ShipNet.All) if (s.Model != null && Vector3.Distance(wp, s.HelmWorld) < 3.2f) return s;
+            return null;
+        }
+
+        void EnterFree(Vector3 worldPos, Vector3 worldVel)
+        {
+            spaceFrame = ship ? Quaternion.FromToRotation(Vector3.up, ship.transform.up) : spaceFrame;
+            var worldFacing = ship ? ship.transform.rotation * facing : facing;
+            mode = PirateMode.Free; ship = null; pos = worldPos; vel = worldVel; grounded = false; facing = worldFacing;
+        }
+
+        void ApplyTransform()
+        {
+            if (mode == PirateMode.Free) transform.SetPositionAndRotation(pos, facing);
+            else transform.SetPositionAndRotation(ship.transform.TransformPoint(pos), ship.transform.rotation * facing);
+            float groundSpeed = mode == PirateMode.Deck ? new Vector2(vel.x, vel.z).magnitude : mode == PirateMode.Free && grounded ? vel.magnitude : 0;
+            model?.Animate(groundSpeed, !grounded && mode != PirateMode.Helm, Time.deltaTime);
+            WriteState(groundSpeed);
+        }
+
+        void WriteState(float groundSpeed)
+        {
+            State.Value = new PirateState
+            {
+                Mode = mode, Ship = ship ? ship.NetworkObjectId : 0, Pos = pos, Rot = facing, Speed = groundSpeed, Air = (byte)(grounded || mode == PirateMode.Helm ? 0 : 1)
+            };
+        }
+
+        void UpdateCamera()
+        {
+            var rig = CameraRig.Instance; if (!rig) return;
+            if (mode == PirateMode.Helm) { rig.CurrentMode = CameraRig.Mode.Ship; rig.Target = ship.transform; rig.ShipLength = 14 * ship.Model.Scale; return; }
+            rig.CurrentMode = CameraRig.Mode.OnFoot; rig.Target = transform;
+            if (mode == PirateMode.Deck) rig.Frame = ship.transform.rotation;
+            else if (standingOn != null || (Universe.Instance.Nearest(pos, out float s) is Body b && s < b.Radius * .5f && !b.IsStar))
+            {
+                var nb = standingOn ?? Universe.Instance.Nearest(pos, out _);
+                var up = (pos - nb.Center).normalized;
+                rig.Frame = Quaternion.FromToRotation(rig.Frame * Vector3.up, up) * rig.Frame;
+            }
+            else rig.Frame = Quaternion.Slerp(rig.Frame, spaceFrame, Time.deltaTime * 2);
+        }
+
+        // ---- other players ----
+        Vector3 shownPos; Quaternion shownRot = Quaternion.identity; PirateMode shownMode; ulong shownShip;
+        void RemoteTick(float dt)
+        {
+            var st = State.Value;
+            if (st.Mode != shownMode || st.Ship != shownShip) { shownPos = st.Pos; shownRot = st.Rot; shownMode = st.Mode; shownShip = st.Ship; }
+            float k = 1 - Mathf.Exp(-dt * 14);
+            shownPos = Vector3.Lerp(shownPos, st.Pos, k); shownRot = Quaternion.Slerp(shownRot, st.Rot, k);
+            if (st.Mode != PirateMode.Free && NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(st.Ship, out var no))
+                transform.SetPositionAndRotation(no.transform.TransformPoint(shownPos), no.transform.rotation * shownRot);
+            else transform.SetPositionAndRotation(shownPos, shownRot);
+            model?.Animate(st.Speed, st.Air == 1, dt);
+        }
+    }
+}

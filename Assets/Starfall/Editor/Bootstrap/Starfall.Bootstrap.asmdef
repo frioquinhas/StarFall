@@ -1,0 +1,6 @@
+{
+  "name": "Starfall.Bootstrap",
+  "includePlatforms": ["Editor"],
+  "references": [],
+  "autoReferenced": false
+}

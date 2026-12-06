@@ -1,0 +1,22 @@
+{
+  "name": "Starfall.Runtime",
+  "rootNamespace": "Starfall",
+  "references": [
+    "Unity.Netcode.Runtime",
+    "Unity.Networking.Transport",
+    "Unity.Collections",
+    "Unity.RenderPipelines.HighDefinition.Runtime",
+    "Unity.RenderPipelines.Core.Runtime",
+    "UnityEngine.UI"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true,
+  "defineConstraints": ["STARFALL_HAS_NGO", "STARFALL_HAS_HDRP"],
+  "versionDefines": [
+    { "name": "com.unity.netcode.gameobjects", "expression": "2.0.0", "define": "STARFALL_HAS_NGO" },
+    { "name": "com.unity.render-pipelines.high-definition", "expression": "17.0.0", "define": "STARFALL_HAS_HDRP" }
+  ],
+  "noEngineReferences": false
+}

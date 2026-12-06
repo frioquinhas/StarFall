@@ -1,0 +1,237 @@
+// Builds the star system scene from the seed: painted nebula sky, star, planets with atmospheres,
+// clouds and rings, moons, and an instanced asteroid belt. Also owns lighting and post-processing.
+using System.Collections;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Starfall.Core;
+using Starfall.Gen;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.HighDefinition;
+
+namespace Starfall.World
+{
+    public sealed class Body
+    {
+        public string Name; public Transform T; public float Radius, SurfaceG; public bool IsStar; public PlanetInfo Planet;
+        public Vector3 Center => T.position;
+        public Vector3 GravityAt(Vector3 p) { var d = Center - p; float r = Mathf.Max(d.magnitude, Radius); return d / r * SurfaceG * (Radius / r) * (Radius / r); }
+    }
+
+    public sealed class Universe : MonoBehaviour
+    {
+        public static Universe Instance { get; private set; }
+        public StarSystem Sys { get; private set; }
+        public readonly List<Body> Bodies = new();
+        public bool Ready { get; private set; }
+        public float Progress { get; private set; }
+        public string Status { get; private set; } = "";
+
+        Transform root; Light sun; Volume volume; Cubemap sky;
+        readonly List<(Material mat, Transform planet)> atmospheres = new();
+        readonly List<(Transform t, float size)> billboards = new();
+        Mesh rockMesh; Material rockMat; readonly List<Matrix4x4[]> rockBatches = new();
+
+        void Awake() { Instance = this; }
+
+        public Vector3 HomeSpawn(int i)
+        {
+            var home = Bodies.Find(b => b.Planet != null && b.Planet.Index == Sys.HomePlanet);
+            var dir = new Vector3(Mathf.Cos(i * .9f + .3f), .25f, Mathf.Sin(i * .9f + .3f)).normalized;
+            return home.Center + dir * (home.Radius * 1.6f + 120);
+        }
+
+        public IEnumerator Build(string seed)
+        {
+            Ready = false; Clear();
+            Sys = SystemGenerator.Generate(seed);
+            root = new GameObject("Sistema " + Sys.Name).transform;
+            if (Application.isBatchMode) { BuildHeadless(); Ready = true; Progress = 1; yield break; }
+            Status = "A pintar a nebulosa…"; Progress = .02f;
+            const int skySize = 1024;
+            var skyTask = Task.Run(() => TextureGen.SkyFacesSync(Sys, skySize));
+            var planetTasks = new List<Task<PlanetPixels>>();
+            foreach (var p in Sys.Planets) { var pp = p; planetTasks.Add(Task.Run(() => TextureGen.PlanetSync(seed, pp, pp.Type == PlanetType.Gasoso ? 2048 : 1024))); }
+            while (!skyTask.IsCompleted) { yield return null; }
+            if (skyTask.IsFaulted) Debug.LogException(skyTask.Exception);
+            sky = TextureGen.UploadCube(skyTask.Result, skySize);
+            SetupLighting();
+            Progress = .3f;
+
+            // star
+            float WS = Config.WorldScale;
+            var star = new GameObject("Estrela").transform; star.SetParent(root, false);
+            var starR = Sys.Star.Radius * WS;
+            Renderable(star, MeshGen.Sphere(starR, 64, 40), Mats.Glow(Sys.Star.Color * 25f));
+            var corona = new GameObject("Coroa").transform; corona.SetParent(star, false);
+            Renderable(corona, MeshGen.Quad(1), Mats.Glow(Sys.Star.Color * 6f, TextureGen.Radial(Color.white, new Color(Sys.Star.Color.r, Sys.Star.Color.g, Sys.Star.Color.b, .7f), .2f)));
+            billboards.Add((corona, starR * 7));
+            Bodies.Add(new Body { Name = Sys.Name + " (estrela)", T = star, Radius = starR, SurfaceG = 30, IsStar = true });
+
+            for (int i = 0; i < Sys.Planets.Count; i++)
+            {
+                var P = Sys.Planets[i];
+                Status = $"A gerar {P.Name}…"; Progress = .3f + .55f * i / Sys.Planets.Count;
+                while (!planetTasks[i].IsCompleted) yield return null;
+                if (planetTasks[i].IsFaulted) { Debug.LogException(planetTasks[i].Exception); continue; }
+                var px = planetTasks[i].Result;
+                BuildPlanet(P, px);
+                yield return null;
+            }
+
+            Status = "A espalhar o cinturão de asteroides…"; Progress = .9f;
+            BuildBelt();
+            Ready = true; Progress = 1; Status = "Pronto";
+        }
+
+        void BuildPlanet(PlanetInfo P, PlanetPixels px)
+        {
+            float WS = Config.WorldScale, R = P.Radius * WS;
+            var T = SystemGenerator.Types[P.Type];
+            var g = new GameObject(P.Name).transform; g.SetParent(root, false);
+            g.position = P.PositionAt(0) * WS;
+            var surface = new GameObject("Superfície").transform; surface.SetParent(g, false); surface.localRotation = Quaternion.Euler(0, 0, P.Tilt * Mathf.Rad2Deg);
+            var mat = Mats.Lit(Color.white, .5f, 0, TextureGen.Upload(px.Albedo, px.W, px.H, true));
+            Mats.SetMask(mat, TextureGen.Upload(px.Mask, px.W, px.H, false));
+            if (px.Emissive != null) Mats.SetEmissive(mat, Color.white * 3f, TextureGen.Upload(px.Emissive, px.W, px.H, true));
+            Renderable(surface, MeshGen.Sphere(R, 160, 96), mat);
+            if (px.Clouds != null)
+            {
+                var c = new GameObject("Nuvens").transform; c.SetParent(surface, false);
+                var cm = Mats.LitTransparent(Color.white, TextureGen.Upload(px.Clouds, px.W, px.H, true), .1f);
+                Renderable(c, MeshGen.Sphere(R * 1.012f, 128, 80), cm);
+            }
+            if (T.HasAtmo)
+            {
+                var a = new GameObject("Atmosfera").transform; a.SetParent(g, false);
+                var am = Mats.Atmosphere(T.Atmo, 1.8f);
+                if (am != null) { Renderable(a, MeshGen.Sphere(R * 1.07f, 96, 64), am); atmospheres.Add((am, g)); }
+                else
+                {
+                    Renderable(a, MeshGen.Quad(1), Mats.Glow(T.Atmo * 1.2f, TextureGen.Radial(new Color(1, 1, 1, 0), new Color(1, 1, 1, .6f), .9f)));
+                    billboards.Add((a, R * 2.3f));
+                }
+            }
+            if (P.Rings)
+            {
+                var rr = Rng.Stream(Sys.Seed, "rings" + P.Index);
+                float inner = R * 1.4f, outer = R * rr.Range(2.1f, 2.7f);
+                var strip = new Color32[512 * 4];
+                for (int x = 0; x < 512; x++)
+                {
+                    float alpha = Mathf.Max(0, Mathf.Sin(x * .05f + rr.Next() * .3f) * .4f + .45f + (rr.Next() - .5f) * .3f) * (x < 10 || x > 500 ? .2f : 1);
+                    var col = new Color32((byte)(220 - rr.Next() * 40), (byte)(200 - rr.Next() * 50), (byte)(170 - rr.Next() * 60), (byte)(alpha * 255));
+                    for (int y = 0; y < 4; y++) strip[y * 512 + x] = col;
+                }
+                var ring = new GameObject("Anéis").transform; ring.SetParent(g, false); ring.localRotation = Quaternion.Euler(0, 0, P.Tilt * Mathf.Rad2Deg);
+                var rm = Mats.LitTransparent(Color.white, TextureGen.Upload(strip, 512, 4, true, TextureWrapMode.Clamp), .1f);
+                rm.SetFloat("_DoubleSidedEnable", 1); HDMaterial.ValidateMaterial(rm);
+                Renderable(ring, MeshGen.Ring(inner, outer), rm);
+            }
+            for (int m = 0; m < P.Moons; m++)
+            {
+                var mr = Rng.Stream(Sys.Seed, $"moon{P.Index}-{m}");
+                var moon = new GameObject("Lua").transform; moon.SetParent(g, false);
+                float d = R * mr.Range(3, 5.5f), ph = mr.Range(0, 6.28f);
+                moon.localPosition = new Vector3(Mathf.Cos(ph) * d, Mathf.Sin(ph) * d * .15f, Mathf.Sin(ph) * d);
+                float mrR = R * mr.Range(.12f, .22f);
+                Renderable(moon, MeshGen.Sphere(mrR, 48, 32), Mats.Lit(Color.HSVToRGB(mr.Range(.05f, .12f), .15f, mr.Range(.35f, .6f)), .1f));
+                Bodies.Add(new Body { Name = "Lua de " + P.Name, T = moon, Radius = mrR, SurfaceG = 1.6f });
+            }
+            Bodies.Add(new Body { Name = P.Name, T = g, Radius = R, SurfaceG = 9.8f * P.Gravity * .6f, Planet = P });
+        }
+
+        // dedicated server: only the bodies that matter for gravity and collisions
+        void BuildHeadless()
+        {
+            float WS = Config.WorldScale;
+            var star = new GameObject("Estrela").transform; star.SetParent(root, false);
+            Bodies.Add(new Body { Name = Sys.Name + " (estrela)", T = star, Radius = Sys.Star.Radius * WS, SurfaceG = 30, IsStar = true });
+            foreach (var P in Sys.Planets)
+            {
+                var g = new GameObject(P.Name).transform; g.SetParent(root, false); g.position = P.PositionAt(0) * WS;
+                Bodies.Add(new Body { Name = P.Name, T = g, Radius = P.Radius * WS, SurfaceG = 9.8f * P.Gravity * .6f, Planet = P });
+            }
+        }
+
+        void BuildBelt()
+        {
+            float WS = Config.WorldScale;
+            var br = Rng.Stream(Sys.Seed, "belt");
+            rockMesh = MeshGen.Sphere(1, 7, 5);
+            var v = rockMesh.vertices; var nz = new Noise(br);
+            for (int i = 0; i < v.Length; i++) v[i] *= 1 + nz.Sample(v[i].x * 2, v[i].y * 2, v[i].z * 2) * .45f;
+            rockMesh.vertices = v; rockMesh.RecalculateNormals(); rockMesh.RecalculateBounds();
+            rockMat = Mats.Lit(new Color(.54f, .48f, .42f), .08f); rockMat.enableInstancing = true;
+            const int count = 3000; var batch = new List<Matrix4x4>();
+            for (int i = 0; i < count; i++)
+            {
+                float a = br.Next() * Mathf.PI * 2, d = br.Range(Sys.BeltInner, Sys.BeltOuter) * WS;
+                var pos = new Vector3(Mathf.Cos(a) * d, br.Range(-60, 60) * WS, Mathf.Sin(a) * d);
+                float sz = (2 + Mathf.Pow(br.Next(), 3) * 22) * WS * .6f;
+                batch.Add(Matrix4x4.TRS(pos, Quaternion.Euler(br.Next() * 360, br.Next() * 360, br.Next() * 360), new Vector3(sz, sz * br.Range(.5f, 1), sz * br.Range(.6f, 1))));
+                if (batch.Count == 1023) { rockBatches.Add(batch.ToArray()); batch.Clear(); }
+            }
+            if (batch.Count > 0) rockBatches.Add(batch.ToArray());
+        }
+
+        static void Renderable(Transform t, Mesh mesh, Material mat)
+        {
+            t.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = t.gameObject.AddComponent<MeshRenderer>(); r.sharedMaterial = mat;
+        }
+
+        void SetupLighting()
+        {
+            var lgo = new GameObject("Luz da estrela"); lgo.transform.SetParent(root, false);
+            sun = lgo.AddComponent<Light>(); sun.type = LightType.Directional;
+            if (!lgo.TryGetComponent<HDAdditionalLightData>(out _)) lgo.AddComponent<HDAdditionalLightData>();
+            sun.color = Color.Lerp(Sys.Star.Color, Color.white, .35f);
+            sun.intensity = 4f; // lux, with the fixed exposure below
+            sun.shadows = LightShadows.Soft;
+
+            var vgo = new GameObject("Volume pintado"); vgo.transform.SetParent(root, false);
+            volume = vgo.AddComponent<Volume>(); volume.isGlobal = true; volume.priority = 50;
+            var prof = ScriptableObject.CreateInstance<VolumeProfile>(); volume.sharedProfile = prof;
+            var ve = prof.Add<VisualEnvironment>(true); ve.skyType.Override((int)SkyType.HDRI); ve.skyAmbientMode.Override(SkyAmbientMode.Dynamic);
+            var hd = prof.Add<HDRISky>(true); hd.hdriSky.Override(sky); hd.exposure.Override(0f); hd.multiplier.Override(1f);
+            var ex = prof.Add<Exposure>(true); ex.mode.Override(ExposureMode.Fixed); ex.fixedExposure.Override(0f);
+            var fog = prof.Add<Fog>(true); fog.enabled.Override(false);
+            var shadows = prof.Add<HDShadowSettings>(true); shadows.maxShadowDistance.Override(600f);
+            // painterly grade: warm golden highlights, violet shadows, soft glow
+            var bloom = prof.Add<Bloom>(true); bloom.intensity.Override(.45f); bloom.scatter.Override(.8f); bloom.threshold.Override(1.1f);
+            var tm = prof.Add<Tonemapping>(true); tm.mode.Override(TonemappingMode.ACES);
+            var ca = prof.Add<ColorAdjustments>(true); ca.saturation.Override(14f); ca.contrast.Override(6f); ca.postExposure.Override(.2f);
+            var st = prof.Add<SplitToning>(true); st.shadows.Override(new Color(.46f, .32f, .72f)); st.highlights.Override(new Color(1f, .8f, .5f)); st.balance.Override(-15f);
+            var vg = prof.Add<Vignette>(true); vg.intensity.Override(.28f); vg.smoothness.Override(.5f);
+        }
+
+        public void Clear()
+        {
+            Ready = false;
+            if (root) Destroy(root.gameObject);
+            Bodies.Clear(); atmospheres.Clear(); billboards.Clear(); rockBatches.Clear();
+        }
+
+        void LateUpdate()
+        {
+            if (!Ready) return;
+            var cam = Camera.main; if (!cam) return;
+            var cp = cam.transform.position;
+            // the star is at the origin: point the sun from the star toward whoever is looking
+            if (sun) sun.transform.rotation = Quaternion.LookRotation(cp.sqrMagnitude > 1 ? cp.normalized : Vector3.forward);
+            foreach (var (mat, planet) in atmospheres) mat.SetVector("_SunDir", -planet.position.normalized);
+            foreach (var (t, size) in billboards) { t.rotation = Quaternion.LookRotation(t.position - cp); t.localScale = Vector3.one * size; }
+            var rp = new RenderParams(rockMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true, worldBounds = new Bounds(Vector3.zero, Vector3.one * 1e7f) };
+            foreach (var b in rockBatches) Graphics.RenderMeshInstanced(rp, rockMesh, 0, b);
+        }
+
+        public Body Nearest(Vector3 p, out float surfaceDist)
+        {
+            Body best = null; surfaceDist = float.MaxValue;
+            foreach (var b in Bodies) { float d = Vector3.Distance(b.Center, p) - b.Radius; if (d < surfaceDist) { surfaceDist = d; best = b; } }
+            return best;
+        }
+        public Vector3 Gravity(Vector3 p) { var g = Vector3.zero; foreach (var b in Bodies) g += b.GravityAt(p); return g; }
+    }
+}

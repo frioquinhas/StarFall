@@ -1,0 +1,219 @@
+// Entry point. Starts by itself in any scene: sets up camera, universe, networking and UI.
+// Solo play is a host with nobody else connected, so solo and multiplayer run the same code.
+using System.Collections;
+using Starfall.Gen;
+using Starfall.Net;
+using Starfall.UI;
+using Starfall.World;
+using Unity.Collections;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.Rendering.HighDefinition;
+
+namespace Starfall
+{
+    public sealed class StarfallGame : MonoBehaviour
+    {
+        public static StarfallGame Instance { get; private set; }
+        public static string PlayerName = "Pirata";
+
+        NetworkManager nm; UnityTransport utp; Universe universe; Hud hud;
+        GameObject piratePrefab, shipPrefab, universePrefab;
+        string seed = Config.DefaultSeed;
+        bool paused, inGame;
+        int shipsGiven;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (FindAnyObjectByType<StarfallGame>() == null) new GameObject("Starfall").AddComponent<StarfallGame>();
+        }
+
+        void Awake()
+        {
+            Instance = this; DontDestroyOnLoad(gameObject);
+            Application.targetFrameRate = 144;
+            SetupCamera();
+            universe = gameObject.AddComponent<Universe>();
+            SetupNetwork();
+            if (!Application.isBatchMode)
+            {
+                if (FindAnyObjectByType<EventSystem>() == null) { var es = new GameObject("EventSystem"); es.AddComponent<EventSystem>(); es.AddComponent<StandaloneInputModule>(); DontDestroyOnLoad(es); }
+                hud = gameObject.AddComponent<Hud>();
+            }
+        }
+
+        void Start()
+        {
+            // dedicated server: Starfall.exe -batchmode -nographics -server -seed tortuga -port 7777
+            var args = System.Environment.GetCommandLineArgs();
+            bool server = false; ushort port = Config.DefaultPort;
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] == "-server") server = true;
+                if (args[i] == "-seed" && i + 1 < args.Length) seed = Clean(args[i + 1]);
+                if (args[i] == "-port" && i + 1 < args.Length) ushort.TryParse(args[i + 1], out port);
+            }
+            if (server || Application.isBatchMode) StartCoroutine(StartServerRoutine(port));
+        }
+
+        void SetupCamera()
+        {
+            var cam = Camera.main;
+            if (cam == null) { var go = new GameObject("Main Camera") { tag = "MainCamera" }; cam = go.AddComponent<Camera>(); go.AddComponent<AudioListener>(); }
+            if (!cam.TryGetComponent<HDAdditionalCameraData>(out _)) cam.gameObject.AddComponent<HDAdditionalCameraData>();
+            cam.nearClipPlane = .1f; cam.farClipPlane = 4e6f; cam.fieldOfView = 60;
+            cam.transform.position = new Vector3(0, 2000, -60000);
+            if (!cam.TryGetComponent<CameraRig>(out _)) cam.gameObject.AddComponent<CameraRig>();
+            DontDestroyOnLoad(cam.gameObject);
+        }
+
+        void SetupNetwork()
+        {
+            var go = new GameObject("Rede"); DontDestroyOnLoad(go);
+            utp = go.AddComponent<UnityTransport>();
+            nm = go.AddComponent<NetworkManager>();
+            nm.NetworkConfig.NetworkTransport = utp;
+            nm.NetworkConfig.EnableSceneManagement = false;
+            nm.NetworkConfig.ConnectionApproval = false;
+            nm.NetworkConfig.TickRate = 30;
+            piratePrefab = Resources.Load<GameObject>("Starfall/Prefabs/Pirata");
+            shipPrefab = Resources.Load<GameObject>("Starfall/Prefabs/Nave");
+            universePrefab = Resources.Load<GameObject>("Starfall/Prefabs/Universo");
+            if (!piratePrefab || !shipPrefab || !universePrefab)
+            {
+                Debug.LogError("[Starfall] Faltam os prefabs de rede. No editor, usa o menu Starfall > Preparar projeto.");
+                return;
+            }
+            nm.NetworkConfig.PlayerPrefab = piratePrefab;
+            nm.AddNetworkPrefab(shipPrefab);
+            nm.AddNetworkPrefab(universePrefab);
+            nm.OnServerStarted += OnServerStarted;
+            nm.OnClientConnectedCallback += OnClientConnected;
+            nm.OnClientDisconnectCallback += OnClientDisconnected;
+        }
+
+        static string Clean(string s)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var ch in (s ?? "").ToLowerInvariant()) if (char.IsLetterOrDigit(ch) || ch == '-') sb.Append(ch);
+            var r = sb.ToString(); if (r.Length > 32) r = r.Substring(0, 32);
+            return r.Length == 0 ? Config.DefaultSeed : r;
+        }
+        bool Prefabs() { if (piratePrefab && shipPrefab && universePrefab) return true; Hud.MenuError("Faltam os prefabs: no editor usa Starfall > Preparar projeto."); return false; }
+
+        // ---------- menu actions ----------
+        public void PlaySolo(string name, string s) { if (!Prefabs()) return; PlayerName = Nick(name); seed = Clean(s); StartCoroutine(HostRoutine("127.0.0.1")); }
+        public void Host(string name, string s) { if (!Prefabs()) return; PlayerName = Nick(name); seed = Clean(s); StartCoroutine(HostRoutine("0.0.0.0")); }
+        public void Join(string name, string address)
+        {
+            if (!Prefabs()) return;
+            PlayerName = Nick(name);
+            var parts = (address ?? "").Trim().Split(':');
+            ushort port = Config.DefaultPort; if (parts.Length > 1) ushort.TryParse(parts[1], out port);
+            utp.SetConnectionData(parts[0].Length > 0 ? parts[0] : "127.0.0.1", port);
+            hud.ShowLoading();
+            if (!nm.StartClient()) { hud.ShowMenu(); Hud.MenuError("Não foi possível ligar ao servidor."); return; }
+            nm.OnClientStopped += OnClientStopped;
+        }
+        static string Nick(string n) { n = (n ?? "").Trim(); if (n.Length == 0) n = "Pirata"; return n.Length > 24 ? n.Substring(0, 24) : n; }
+
+        IEnumerator HostRoutine(string listen)
+        {
+            hud.ShowLoading();
+            yield return universe.Build(seed);
+            utp.SetConnectionData("127.0.0.1", Config.DefaultPort, listen);
+            if (!nm.StartHost()) { hud.ShowMenu(); Hud.MenuError("Não foi possível abrir o servidor (a porta " + Config.DefaultPort + " está ocupada?)."); yield break; }
+            EnterGame();
+        }
+
+        IEnumerator StartServerRoutine(ushort port)
+        {
+            Debug.Log($"[Starfall] Servidor dedicado, seed '{seed}', porta {port}");
+            yield return universe.Build(seed);
+            utp.SetConnectionData("0.0.0.0", port, "0.0.0.0");
+            nm.StartServer();
+        }
+
+        public void BuildUniverseForClient(string s) { seed = s; StartCoroutine(ClientBuild()); }
+        IEnumerator ClientBuild()
+        {
+            hud?.ShowLoading();
+            yield return universe.Build(seed);
+            EnterGame();
+        }
+
+        void EnterGame() { inGame = true; paused = false; hud?.ShowGame(); Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
+
+        void OnClientStopped(bool _) { nm.OnClientStopped -= OnClientStopped; if (inGame || hud) { Leave(); Hud.MenuError("Ligação ao servidor terminada."); } }
+
+        public void Disconnect() { nm.Shutdown(); Leave(); }
+        void Leave()
+        {
+            inGame = false; paused = false; shipsGiven = 0;
+            universe.StopAllCoroutines(); StopAllCoroutines(); universe.Clear();
+            hud?.ShowMenu(); Cursor.lockState = CursorLockMode.None; Cursor.visible = true; GameInput.Blocked = false;
+        }
+
+        public void SetPaused(bool on)
+        {
+            paused = on; hud.ShowPause(on); GameInput.Blocked = on;
+            Cursor.lockState = on ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = on;
+        }
+
+        void Update()
+        {
+            if (hud == null) return;
+            if (inGame && Input.GetKeyDown(KeyCode.Escape)) SetPaused(!paused);
+            GameInput.Blocked = !inGame || paused;
+            if (inGame && !paused && Cursor.lockState != CursorLockMode.Locked && Input.GetMouseButtonDown(0)) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
+        }
+
+        // ---------- server ----------
+        void OnServerStarted()
+        {
+            var u = Instantiate(universePrefab);
+            u.GetComponent<UniverseSync>().Seed.Value = new FixedString64Bytes(seed);
+            u.GetComponent<NetworkObject>().Spawn();
+            // free ships moored near the home world: anyone can walk up and take the helm
+            var sys = universe.Sys;
+            var home = universe.Bodies.Find(b => b.Planet != null && b.Planet.Index == sys.HomePlanet);
+            foreach (var p in sys.Parked)
+                SpawnShip(new ShipSpec { Class = (byte)p.Class, Faction = (byte)p.Faction, Paint = p.PaintSeed, Name = new FixedString32Bytes(p.Name) },
+                          home.Center + p.Offset * Config.WorldScale, Quaternion.Euler(0, p.Yaw, 0));
+        }
+
+        static readonly string[] StarterNames = { "Andorinha", "Gaivota Dourada", "Maré Alta", "Vento Norte", "Pérola Solar", "Cotovia", "Albatroz", "Estrela Errante" };
+
+        void OnClientConnected(ulong clientId)
+        {
+            if (!nm.IsServer) return;
+            // every pirate starts aboard a corvette of their own, moored by the home world
+            var pos = universe.HomeSpawn(shipsGiven);
+            var home = universe.Bodies.Find(b => b.Planet != null && b.Planet.Index == universe.Sys.HomePlanet);
+            var rot = Quaternion.LookRotation(pos - home.Center, Vector3.up) * Quaternion.Euler(0, 90, 0);
+            var ship = SpawnShip(new ShipSpec { Class = (byte)ShipClass.Corveta, Faction = (byte)Faction.Livre, Paint = (int)(clientId * 7919 + 13), Name = new FixedString32Bytes(StarterNames[shipsGiven % StarterNames.Length]) }, pos, rot);
+            shipsGiven++;
+            var player = nm.ConnectedClients[clientId].PlayerObject;
+            if (player) player.GetComponent<PirateNet>().StartAboardRpc(ship.NetworkObjectId);
+        }
+
+        void OnClientDisconnected(ulong clientId)
+        {
+            if (!nm.IsServer) return;
+            foreach (var s in ShipNet.All.ToArray()) if (s.Pilot.Value == clientId) s.ReleaseHelmServer();
+        }
+
+        ShipNet SpawnShip(ShipSpec spec, Vector3 pos, Quaternion rot)
+        {
+            var go = Instantiate(shipPrefab);
+            var s = go.GetComponent<ShipNet>();
+            s.InitServer(spec, pos, rot);
+            var no = go.GetComponent<NetworkObject>(); no.DontDestroyWithOwner = true;
+            no.Spawn();
+            return s;
+        }
+    }
+}
