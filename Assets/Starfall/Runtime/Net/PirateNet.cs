@@ -56,6 +56,10 @@ namespace Starfall.Net
         }
         public override void OnNetworkDespawn() { All.Remove(this); if (Local == this) Local = null; }
 
+        // server shows a short notice on this player's screen
+        [Rpc(SendTo.Owner)]
+        public void ToastRpc(FixedString128Bytes msg) { Hud.Toast(msg.ToString()); }
+
         // server tells the owner which ship they start aboard
         [Rpc(SendTo.Owner)]
         public void StartAboardRpc(ulong shipId)
