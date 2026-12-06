@@ -4,7 +4,7 @@
 using System.Collections.Generic;
 using Starfall.Gen;
 using Starfall.Net;
-using Starfall.UI;
+using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -35,6 +35,9 @@ namespace Starfall.Gameplay
             DontDestroyOnLoad(go);
             Instance = go.AddComponent<GameplayServer>();
         }
+
+        void OnEnable() { StarfallGame.StarterShipGranted += GrantShip; }
+        void OnDisable() { StarfallGame.StarterShipGranted -= GrantShip; }
 
         public static string PlayerId(ulong clientId) => "client:" + clientId; // TODO: persistent account id once logins exist
         static string ShipId(ShipNet s) => "ship:" + s.NetworkObjectId;
@@ -151,11 +154,23 @@ namespace Starfall.Gameplay
             return new string('★', max) + new string('☆', Standing.MaxWanted - max);
         }
 
-        // For now only the host's own player sees toasts; remote clients need a small RPC on PirateNet (next step).
+        // Sends a toast to the player's own client (the host included) through PirateNet.ToastRpc.
         static void Notify(string player, string msg)
         {
             var nm = NetworkManager.Singleton;
-            if (nm != null && nm.IsClient && PlayerId(nm.LocalClientId) == player) Hud.Toast(msg);
+            if (nm == null || !nm.IsServer) return;
+            foreach (var kv in nm.ConnectedClients)
+            {
+                if (PlayerId(kv.Key) != player) continue;
+                var po = kv.Value.PlayerObject;
+                if (po && po.TryGetComponent(out PirateNet pirate))
+                {
+                    // FixedString128Bytes holds 125 UTF-8 bytes; accents and stars take more than one
+                    while (System.Text.Encoding.UTF8.GetByteCount(msg) > 125) msg = msg.Substring(0, msg.Length - 1);
+                    pirate.ToastRpc(new FixedString128Bytes(msg));
+                }
+                return;
+            }
         }
     }
 }
