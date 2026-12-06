@@ -187,6 +187,9 @@ namespace Starfall
 
         static readonly string[] StarterNames = { "Andorinha", "Gaivota Dourada", "Maré Alta", "Vento Norte", "Pérola Solar", "Cotovia", "Albatroz", "Estrela Errante" };
 
+        /// <summary>Server only: raised when a player receives their starter ship, so gameplay systems can register ownership.</summary>
+        public static event System.Action<ShipNet, ulong> StarterShipGranted;
+
         void OnClientConnected(ulong clientId)
         {
             if (!nm.IsServer) return;
@@ -196,6 +199,7 @@ namespace Starfall
             var rot = Quaternion.LookRotation(pos - home.Center, Vector3.up) * Quaternion.Euler(0, 90, 0);
             var ship = SpawnShip(new ShipSpec { Class = (byte)ShipClass.Corveta, Faction = (byte)Faction.Livre, Paint = (int)(clientId * 7919 + 13), Name = new FixedString32Bytes(StarterNames[shipsGiven % StarterNames.Length]) }, pos, rot);
             shipsGiven++;
+            StarterShipGranted?.Invoke(ship, clientId);
             var player = nm.ConnectedClients[clientId].PlayerObject;
             if (player) player.GetComponent<PirateNet>().StartAboardRpc(ship.NetworkObjectId);
         }
