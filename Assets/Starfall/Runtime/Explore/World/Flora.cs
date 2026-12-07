@@ -37,7 +37,7 @@ namespace Starfall.Explore
             void K(Mesh m, Material mat, float density, float minS, float maxS, float range, float solid = 0, bool tilt = false, float sink = .1f, Material top = null)
                 => list.Add(new Kind { Mesh = m, Mat = Inst(mat), Mat2 = top ? Inst(top) : null, Density = density, MinS = minS, MaxS = maxS, Range = range, Solid = solid, Tilt = tilt, Sink = sink });
             var stalkMat = ExploreArt.Plain(new Color(.85f, .8f, .72f), .3f);
-            var warmBark = ExploreArt.Plain(new Color(.46f, .32f, .2f), .15f);
+            var warmBark = Mats.Lit(new Color(.5f, .35f, .22f), .12f, 0); Mats.SetEmissive(warmBark, new Color(.5f, .34f, .2f) * .07f);   // faint self-light: stylized bark never goes pitch black under its own crown
             // a near mesh plus a cheap far mesh swapped in past lodDist
             void KL(Mesh near, Mesh far, float lodDist, Material mat, float density, float minS, float maxS, float range, float solid, Material top)
             { K(near, mat, density, minS, maxS, range, solid, false, .1f, top); var last = list[list.Count - 1]; last.Far = far; last.LodDist = lodDist; }
@@ -211,7 +211,7 @@ namespace Starfall.Explore
                 for (int j = 0; j <= seg; j++)
                 {
                     float a = j / (float)seg * Mathf.PI * 2; var dir = ax * Mathf.Cos(a) + az * Mathf.Sin(a);
-                    b.V.Add(path[k] + dir * rad); b.N.Add(dir); b.UV.Add(new Vector2(j / (float)seg * 2, f * 3));
+                    b.V.Add(path[k] + dir * rad); b.N.Add((dir + Vector3.up * .45f).normalized);   // tilt up a little to catch sky light b.UV.Add(new Vector2(j / (float)seg * 2, f * 3));
                 }
             }
             for (int k = 0; k < n - 1; k++)
