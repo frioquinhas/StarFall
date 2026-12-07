@@ -69,6 +69,44 @@ namespace Starfall.Gameplay.Crews
                     wallet += (int)(paid * Progression.CaptainRules.WageDiscount(Progression.CaptainServer.Instance.Of(player)));
                 qs.Wallet[player] = wallet;
                 Flush(player);
+                OfferBond(player, roster, now);
+            }
+        }
+
+        // ---------- crew bonds: one personal favour per sailor ----------
+        BondForge bonds;
+        readonly Dictionary<string, double> lastBond = new();
+
+        /// <summary>Rebuilds a bond quest from its id (save system), naming the sailor if any roster knows them.</summary>
+        public Quest BondTemplate(string id)
+        {
+            var qs = QuestServer.Instance;
+            if (!qs || qs.Context == null || !BondRules.TryParse(id, out _, out string memberId)) return null;
+            bonds ??= new BondForge(qs.Context);
+            string name = null;
+            foreach (var r in Rosters.Values) { var m = r.Members.Find(x => x.Id == memberId); if (m != null) { name = m.Name; break; } }
+            if (name == null && qs.Context.People.TryGetValue(memberId, out var npc)) name = npc.Name;
+            return bonds.Build(id, name);
+        }
+
+        void OfferBond(string player, CrewRoster roster, double now)
+        {
+            var qs = QuestServer.Instance;
+            if (roster.Members.Count == 0) return;
+            if (lastBond.TryGetValue(player, out double t) && now - t < ReputationBook.SecondsPerGameDay) return;
+            var j = qs.Book.Journal(player);
+            if (j.Active.Exists(q => q.Id.StartsWith(BondRules.Prefix))) return;
+            bonds ??= new BondForge(qs.Context);
+            foreach (var m in roster.Members)
+            {
+                if (now - m.JoinedAt < BondRules.DaysAboard * ReputationBook.SecondsPerGameDay) continue;
+                string id = BondRules.Id(m.Role, m.Id);
+                if (j.Completed.Contains(id)) continue;
+                var q = bonds.Build(id, m.Name);
+                if (q == null || !qs.Book.Accept(player, q)) continue;
+                lastBond[player] = now;
+                GameplayServer.Notify(player, $"{m.Name} quer falar contigo em privado: {q.Title} · L");
+                return;
             }
         }
 
@@ -92,6 +130,8 @@ namespace Starfall.Gameplay.Crews
                     roster.Hire(CrewForge.Companion(npc), NetworkManager.Singleton.ServerTime.Time, log);
                 else if (e.Key == "crew.left") roster.Dismiss(id, log);
                 else if (e.Key == "crew.loyalty") { var m = roster.Members.Find(x => x.Id == id); if (m != null) m.Loyalty = 100f; }
+                else if (e.Key == "crew.skill") { var m = roster.Members.Find(x => x.Id == id); if (m != null) m.Skill = Mathf.Min(5, m.Skill + 1); }
+                else if (e.Key == "crew.disappointed") { var m = roster.Members.Find(x => x.Id == id); if (m != null) m.Loyalty = Mathf.Max(0, m.Loyalty - 15f); }
             }
         }
 
