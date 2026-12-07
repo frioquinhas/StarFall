@@ -51,9 +51,9 @@ namespace Starfall.Art
             float k = MetresPerUnit / 2.5f;                       // 1 for a corvette-sized ship
             Vector3 up = transform.up;
             foreach (var m in MarkersWithPrefix("Mast_"))
-                Lamp("DeckLamp_" + m.name, m.position + up * 2.2f * k, new Color(1f, .7f, .42f), 320f * k * k, 13f * k, false);
+                Lamp("DeckLamp_" + m.name, m.position + up * 2.2f * k, new Color(1f, .7f, .42f), 220f * k * k, 12f * k, false);
             if (Markers.TryGetValue("Helm", out var helm))
-                Lamp("HelmLamp", helm.position + up * 2.6f * k, new Color(1f, .68f, .38f), 260f * k * k, 10f * k, false);
+                Lamp("HelmLamp", helm.position + up * 2.6f * k, new Color(1f, .68f, .38f), 180f * k * k, 10f * k, false);
             if (Markers.TryGetValue("Stern", out var stern))
                 Lamp("SternLamp", stern.position + up * 1.5f * k, new Color(1f, .62f, .32f), 220f * k * k, 9f * k, false);
             // fill: high over mid-ship, lights deck, sails and hull sides softly, no highlights
