@@ -2,6 +2,7 @@
 // dialogue UI and NPC brains call for barks, rumours and job offers.
 using System.Collections.Generic;
 using Starfall.Core;
+using Starfall.Gen;
 using Starfall.Gameplay.Quests;
 using Unity.Netcode;
 using UnityEngine;
