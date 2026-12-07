@@ -116,6 +116,103 @@ namespace Starfall.Explore
             return m;
         });
 
+        // ---------------- foliage cards (stylized painterly leaves, alpha-clipped, double-sided) ----------------
+        public enum Leaf { Cluster, Needles, Frond, Flower }
+
+        /// <summary>Leaf-card material: a painted cluster of leaves on a transparent card, tinted. Lit from outward crown normals.</summary>
+        public static Material Foliage(Color tint, Leaf style, Color? flower = null) => Build($"foliage{tint}{style}{flower}", () =>
+        {
+            var fc = flower ?? new Color(1f, .45f, .6f);
+            var r = new Rng((uint)style * 977 + 3);
+            Texture2D tex;
+            switch (style)
+            {
+                case Leaf.Needles:
+                {
+                    // a drooping pine bough: a stem down the middle, dense needles slanting outward
+                    tex = Tex(128, true, (u, v) =>
+                    {
+                        float x = u - .5f, edge = (1 - v) * .42f + .04f;
+                        if (Mathf.Abs(x) > edge || v < .02f) return new Color(0, 0, 0, 0);
+                        float slant = Mathf.Repeat(v * 22 + Mathf.Abs(x) * 9, 1);
+                        bool needle = slant < .42f || Mathf.Abs(x) < .025f;
+                        float shade = .62f + v * .35f + (Mathf.Abs(x) / Mathf.Max(edge, .01f)) * .18f;
+                        return needle ? new Color(shade * .92f, shade, shade * .85f, 1) : new Color(0, 0, 0, 0);
+                    });
+                    break;
+                }
+                case Leaf.Frond:
+                {
+                    // fern frond: rib up the middle, paired leaflets shrinking toward the tip
+                    tex = Tex(128, true, (u, v) =>
+                    {
+                        float x = Mathf.Abs(u - .5f), width = Mathf.Sin(Mathf.Clamp01(v) * Mathf.PI) * .46f * (1 - v * .45f);
+                        float seg = Mathf.Repeat(v * 14, 1);
+                        bool leaflet = x < width * (1 - Mathf.Abs(seg - .5f) * 1.2f) && v > .04f;
+                        bool rib = x < .018f && v < .97f;
+                        if (!leaflet && !rib) return new Color(0, 0, 0, 0);
+                        float shade = .6f + v * .3f + (rib ? -.15f : x * .5f);
+                        return new Color(shade * .9f, shade, shade * .8f, 1);
+                    });
+                    break;
+                }
+                case Leaf.Flower:
+                {
+                    // three blossoms: five round petals and a golden heart
+                    var centres = new[] { new Vector2(.3f, .32f), new Vector2(.68f, .4f), new Vector2(.47f, .72f) };
+                    tex = Tex(128, true, (u, v) =>
+                    {
+                        foreach (var c in centres)
+                        {
+                            var d = new Vector2(u, v) - c; float rr = d.magnitude, a = Mathf.Atan2(d.y, d.x);
+                            float petal = .17f * (.72f + .28f * Mathf.Abs(Mathf.Cos(a * 2.5f)));
+                            if (rr < .045f) return new Color(1f, .82f, .25f, 1);
+                            if (rr < petal) { float k = rr / petal; var col = Color.Lerp(Color.white, fc, .35f + k * .65f); col.a = 1; return col; }
+                        }
+                        return new Color(0, 0, 0, 0);
+                    });
+                    break;
+                }
+                default:
+                {
+                    // broadleaf cluster: a dozen overlapping pointed leaves, lighter toward the top, a darker vein
+                    int n = 13; var pos = new Vector2[n]; var ang = new float[n]; var len = new float[n]; var tone = new float[n];
+                    for (int i = 0; i < n; i++)
+                    {
+                        float a = r.Range(0, Mathf.PI * 2), d = Mathf.Sqrt(r.Next()) * .26f;
+                        pos[i] = new Vector2(.5f + Mathf.Cos(a) * d, .5f + Mathf.Sin(a) * d);
+                        ang[i] = a + r.Range(-.6f, .6f); len[i] = r.Range(.14f, .22f); tone[i] = r.Range(.75f, 1.1f);
+                    }
+                    tex = Tex(128, true, (u, v) =>
+                    {
+                        var px = new Vector2(u, v); int hit = -1; float along = 0;
+                        for (int i = n - 1; i >= 0 && hit < 0; i--)
+                        {
+                            var d = px - pos[i]; var dir = new Vector2(Mathf.Cos(ang[i]), Mathf.Sin(ang[i]));
+                            float t = Vector2.Dot(d, dir) / len[i], w = Mathf.Abs(d.x * -dir.y + d.y * dir.x) / len[i];
+                            if (t > -1 && t < 1 && w < .42f * (1 - t * t)) { hit = i; along = t; }
+                        }
+                        if (hit < 0) return new Color(0, 0, 0, 0);
+                        var dd = px - pos[hit]; var dr = new Vector2(Mathf.Cos(ang[hit]), Mathf.Sin(ang[hit]));
+                        float vein = Mathf.Abs(dd.x * -dr.y + dd.y * dr.x) / len[hit];
+                        float shade = tone[hit] * (.7f + v * .38f) * (vein < .04f ? .85f : 1f) * (.92f + along * .08f);
+                        return new Color(shade * .95f, shade, shade * .85f, 1);
+                    });
+                    break;
+                }
+            }
+            tex.wrapMode = TextureWrapMode.Clamp;   // cards: no bleed from the opposite edge
+            var m = Mats.Lit(style == Leaf.Flower ? Color.white : tint, .12f, 0, tex);
+            m.SetFloat("_AlphaCutoffEnable", 1); m.SetFloat("_AlphaCutoff", .38f);   // low cutoff keeps far mips from thinning out
+            m.SetFloat("_DoubleSidedEnable", 1); m.SetFloat("_DoubleSidedNormalMode", 2);   // same (outward) normal on both faces
+            m.SetFloat("_CullMode", 0); m.SetFloat("_CullModeForward", 0);
+            m.EnableKeyword("_ALPHATEST_ON"); m.EnableKeyword("_DOUBLESIDED_ON");
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            HDMaterial.ValidateMaterial(m);
+            m.enableInstancing = true;
+            return m;
+        });
+
         public static Material Wood() => Build("wood", () =>
         {
             float H(float u, float v) { float plank = Mathf.Repeat(v * 6, 1); float seam = Mathf.SmoothStep(0, .04f, plank) * Mathf.SmoothStep(1, .96f, plank); return seam * .7f + TF(u * 4, v, 10, 3) * .3f; }
