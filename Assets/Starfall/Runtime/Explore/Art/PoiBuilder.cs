@@ -31,6 +31,17 @@ namespace Starfall.Explore
             foreach (var p in PoiLayout.Of(poi))
             {
                 var at = SurfaceQuery.PoiPoint(body, poi, new Vector3(p.Local.x, 0, p.Local.z));
+                // on hills, settle the piece to its lowest footprint corner so no edge hangs in the air
+                {
+                    float hx = Mathf.Min(p.Size.x * .5f, 8f), hz = Mathf.Min(p.Size.z * .5f, 8f), low = at.magnitude;
+                    var yawQ = Quaternion.Euler(0, p.Yaw, 0);
+                    for (int cx = -1; cx <= 1; cx += 2) for (int cz = -1; cz <= 1; cz += 2)
+                    {
+                        var o = yawQ * new Vector3(cx * hx, 0, cz * hz);
+                        low = Mathf.Min(low, SurfaceQuery.PoiPoint(body, poi, new Vector3(p.Local.x + o.x, 0, p.Local.z + o.z)).magnitude);
+                    }
+                    at = at.normalized * Mathf.Max(low - .1f, at.magnitude - 6f);
+                }
                 var rot = SurfaceQuery.PoiRotation(body, poi, p.Local, p.Yaw) * Quaternion.Euler(p.Tilt, 0, 0);
                 var t = new GameObject(p.Kind.ToString()).transform; t.SetParent(root.transform, false);
                 t.SetLocalPositionAndRotation(at + at.normalized * p.Local.y, rot);
