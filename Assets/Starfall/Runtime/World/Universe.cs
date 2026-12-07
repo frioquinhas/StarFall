@@ -146,15 +146,27 @@ namespace Starfall.World
             {
                 var rr = Rng.Stream(Sys.Seed, "rings" + P.Index);
                 float inner = R * 1.4f, outer = R * rr.Range(2.1f, 2.7f);
-                var strip = new Color32[512 * 4];
-                for (int x = 0; x < 512; x++)
+                // dusty ice rings: a few broad bands with soft gaps and fine ringlets, pale gold to rose, more
+                // transparent at the edges (no per-pixel noise, which read as wood grain)
+                const int RW = 1024;
+                var strip = new Color32[RW * 4];
+                float f1 = rr.Range(5, 9), f2 = rr.Range(23, 41), f3 = rr.Range(90, 140), ph1 = rr.Range(0, 6.3f), ph2 = rr.Range(0, 6.3f);
+                float gapAt = rr.Range(.55f, .7f), gapW = rr.Range(.02f, .04f);
+                var tintA = new Color(.95f, .86f, .7f); var tintB = new Color(.86f, .7f, .66f); var tintC = new Color(.78f, .8f, .86f);
+                for (int x = 0; x < RW; x++)
                 {
-                    float alpha = Mathf.Max(0, Mathf.Sin(x * .05f + rr.Next() * .3f) * .4f + .45f + (rr.Next() - .5f) * .3f) * (x < 10 || x > 500 ? .2f : 1);
-                    var col = new Color32((byte)(220 - rr.Next() * 40), (byte)(200 - rr.Next() * 50), (byte)(170 - rr.Next() * 60), (byte)(alpha * 255));
-                    for (int y = 0; y < 4; y++) strip[y * 512 + x] = col;
+                    float t = x / (RW - 1f);
+                    float broad = .55f + .3f * Mathf.Sin(t * f1 + ph1) + .15f * Mathf.Sin(t * f2 + ph2);
+                    float fine = .8f + .2f * Mathf.Sin(t * f3);
+                    float edge = Mathf.SmoothStep(0, 1, t / .08f) * Mathf.SmoothStep(0, 1, (1 - t) / .15f);
+                    float gap = 1 - .9f * Mathf.Exp(-Mathf.Pow((t - gapAt) / gapW, 2));
+                    float alpha = Mathf.Clamp01(broad * fine * edge * gap) * .85f;
+                    var col = Color.Lerp(Color.Lerp(tintA, tintB, Mathf.Sin(t * f2 * .5f) * .5f + .5f), tintC, t * .5f);
+                    var c32 = new Color32((byte)(col.r * 255), (byte)(col.g * 255), (byte)(col.b * 255), (byte)(alpha * 255));
+                    for (int y = 0; y < 4; y++) strip[y * RW + x] = c32;
                 }
                 var ring = new GameObject("Anéis").transform; ring.SetParent(g, false); ring.localRotation = Quaternion.Euler(0, 0, P.Tilt * Mathf.Rad2Deg);
-                var rm = Mats.LitTransparent(Color.white, TextureGen.Upload(strip, 512, 4, true, TextureWrapMode.Clamp), .1f);
+                var rm = Mats.LitTransparent(Color.white, TextureGen.Upload(strip, RW, 4, true, TextureWrapMode.Clamp), .1f);
                 rm.SetFloat("_DoubleSidedEnable", 1); HDMaterial.ValidateMaterial(rm);
                 Renderable(ring, MeshGen.Ring(inner, outer), rm);
             }

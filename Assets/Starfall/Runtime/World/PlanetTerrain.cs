@@ -48,6 +48,9 @@ namespace Starfall.World
             return Sample(g, (g.ToSurface * dir).normalized);
         }
 
+        /// <summary>True where the ground is open sea (flat water at the planet radius): no trees, ruins or loot there.</summary>
+        public static bool IsSea(Body b, Vector3 dir) => Has(b) && Height(b, dir) <= b.Radius + .01f;
+
         /// <summary>Ground distance under a world position (from the planet centre).</summary>
         public static float GroundUnder(Body b, Vector3 world) => Height(b, b.T.InverseTransformDirection((world - b.Center).normalized));
 

@@ -256,11 +256,11 @@ namespace Starfall.World
             {
                 var lg = new GameObject("Luz do porto").transform; lg.SetParent(dress, false);
                 float a = i / 4f * Mathf.PI * 2;
-                lg.position = i < 4 ? L.Center + new Vector3(Mathf.Cos(a) * L.RockRadius * .5f, 45, Mathf.Sin(a) * L.RockRadius * .5f) : L.Center + Vector3.up * (L.SpireHeight * .55f);
+                lg.position = i < 4 ? L.Center + new Vector3(Mathf.Cos(a) * L.RockRadius * .6f, 90, Mathf.Sin(a) * L.RockRadius * .6f) : L.Center + Vector3.up * (L.SpireHeight * .55f);
                 var li = lg.gameObject.AddComponent<Light>(); li.type = LightType.Point;
                 if (!lg.TryGetComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalLightData>(out var hd)) hd = lg.gameObject.AddComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalLightData>();
                 hd.affectsVolumetric = false;
-                li.color = new Color(1f, .7f, .42f); li.intensity = 900000f; li.range = 520f; li.shadows = LightShadows.None;
+                li.color = new Color(1f, .7f, .42f); li.intensity = i < 4 ? 120000f : 260000f; li.range = 420f; li.shadows = LightShadows.None;
             }
             bool Put(string piece, Vector3 world, float yaw, float scale = 1f)
             {

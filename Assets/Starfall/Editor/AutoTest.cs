@@ -194,6 +194,12 @@ namespace Starfall.EditorTools
                     var gb = U.Nearest(me ? me.transform.position : Vector3.zero, out _);
                     if (gb == null || gb.IsStar) { pivot = Vector3.zero; break; }
                     var gup = ((me ? me.transform.position : gb.Center + Vector3.up) - gb.Center).normalized;
+                    // walk out in a spiral until we stand on land, so the shot shows hills rather than flat sea
+                    for (int k = 0; k < 200 && PlanetTerrain.IsSea(gb, gb.T.InverseTransformDirection(gup)); k++)
+                    {
+                        var side = Vector3.Cross(gup, Vector3.up); if (side.sqrMagnitude < .01f) side = Vector3.right;
+                        gup = Quaternion.AngleAxis(k * 37f, gup) * Quaternion.AngleAxis(1.5f, side.normalized) * gup;
+                    }
                     pivot = gb.Center + gup * (PlanetTerrain.GroundUnder(gb, gb.Center + gup) + 2f);
                     var tan = Vector3.ProjectOnPlane(Vector3.forward, gup); if (tan.sqrMagnitude < .01f) tan = Vector3.ProjectOnPlane(Vector3.right, gup);
                     frame = Quaternion.LookRotation(tan.normalized, gup); break;
