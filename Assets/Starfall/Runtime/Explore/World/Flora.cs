@@ -21,6 +21,10 @@ namespace Starfall.Explore
         static readonly List<(Vector3 local, float r)> solids = new();
         static Body body; static Vector3 builtAt; static float refreshAt;
         static readonly List<Poi> poiScratch = new();
+        // sun shafts between the trees: ground spots (planet-local) and a per-frame matrix buffer
+        static readonly List<(Vector3 g, float w, float len)> shaftSpots = new();
+        static Matrix4x4[] shaftMats = new Matrix4x4[0];
+        static Mesh shaftMesh; static Material shaftMat;
         const float Cell = 8f;
 
         public static IReadOnlyList<(Vector3 local, float r)> Solids => solids;
@@ -37,7 +41,7 @@ namespace Starfall.Explore
             void K(Mesh m, Material mat, float density, float minS, float maxS, float range, float solid = 0, bool tilt = false, float sink = .1f, Material top = null)
                 => list.Add(new Kind { Mesh = m, Mat = Inst(mat), Mat2 = top ? Inst(top) : null, Density = density, MinS = minS, MaxS = maxS, Range = range, Solid = solid, Tilt = tilt, Sink = sink });
             var stalkMat = ExploreArt.Plain(new Color(.85f, .8f, .72f), .3f);
-            var warmBark = Mats.Lit(new Color(.5f, .35f, .22f), .12f, 0); Mats.SetEmissive(warmBark, new Color(.5f, .34f, .2f) * .07f);   // faint self-light: stylized bark never goes pitch black under its own crown
+            var warmBark = ExploreArt.Bark(new Color(.5f, .35f, .22f));   // faint self-light: stylized bark never goes pitch black under its own crown
             // a near mesh plus a cheap far mesh swapped in past lodDist
             void KL(Mesh near, Mesh far, float lodDist, Material mat, float density, float minS, float maxS, float range, float solid, Material top)
             { K(near, mat, density, minS, maxS, range, solid, false, .1f, top); var last = list[list.Count - 1]; last.Far = far; last.LodDist = lodDist; }
@@ -381,7 +385,7 @@ namespace Starfall.Explore
         static void Build(Body b, Vector3 local, string seed)
         {
             body = b; builtAt = local; refreshAt = Time.time + 20f;
-            batches.Clear(); solids.Clear();
+            batches.Clear(); solids.Clear(); shaftSpots.Clear();
             var list = KindsFor(b.Planet.Type);
             foreach (var k in list) batches.Add(new Batch { K = k });
             float maxRange = 0; foreach (var k in list) maxRange = Mathf.Max(maxRange, k.Range);
@@ -425,6 +429,13 @@ namespace Starfall.Explore
                         var trs = Matrix4x4.TRS(g - d * (k.Sink * sc), rot, Vector3.one * sc);
                         if (k.Far != null && (g - ground).sqrMagnitude > k.LodDist * k.LodDist) batches[ki].LocalFar.Add(trs); else batches[ki].Local.Add(trs);
                         if (k.Solid > 0 && dist < 120) solids.Add((g, k.Solid * sc));
+                        // a shaft falls through a gap beside some trees (hashed from the spot, so the plant stream above stays untouched)
+                        float hs = Mathf.Abs(Mathf.Sin(g.x * 12.9898f + g.y * 78.233f + g.z * 37.719f) * 43758.5453f) % 1f;
+                        if (k.Far != null && dist < 75 && shaftSpots.Count < 24 && hs < .35f)
+                        {
+                            var side = rot * new Vector3(Mathf.Cos(hs * 40), 0, Mathf.Sin(hs * 40)) * sc * .45f;
+                            shaftSpots.Add((SurfaceQuery.Ground(b, (g + side).normalized), sc * (.18f + hs * .4f), sc * 1.6f));
+                        }
                     }
                 }
             }
@@ -435,11 +446,46 @@ namespace Starfall.Explore
         {
             if (body == null) return;
             var l2w = body.T.localToWorldMatrix;
+            DrawShafts(l2w);
             foreach (var bt in batches)
             {
                 DrawSet(bt.K, bt.K.Mesh, bt.Local, bt.World, l2w, bt.K.Range > 100);
                 if (bt.K.Far != null) DrawSet(bt.K, bt.K.Far, bt.LocalFar, bt.WorldFar, l2w, false);   // far trees: no shadow cost
             }
+        }
+
+        /// <summary>Soft additive light shafts slanting from the sun through the canopy; only by day, brightest with a high sun.</summary>
+        static void DrawShafts(Matrix4x4 l2w)
+        {
+            int n = shaftSpots.Count; var U = Universe.Instance; if (n == 0 || U == null || U.Star == null) return;
+            var sunLocal = U.SunwardLocal(body);
+            float elev = Vector3.Dot(builtAt.normalized, sunLocal), day = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.08f, .4f, elev));
+            if (day <= .01f) return;
+            if (!shaftMesh)
+            {
+                var mb = new MeshBuilder();
+                for (int q = 0; q < 3; q++)
+                {
+                    var ax = Quaternion.Euler(0, q * 60, 0) * Vector3.right * .5f; int i0 = mb.V.Count;
+                    mb.V.Add(-ax); mb.V.Add(ax); mb.V.Add(ax + Vector3.up); mb.V.Add(-ax + Vector3.up);
+                    mb.UV.Add(new Vector2(0, 0)); mb.UV.Add(new Vector2(1, 0)); mb.UV.Add(new Vector2(1, 1)); mb.UV.Add(new Vector2(0, 1));
+                    mb.I.Add(i0); mb.I.Add(i0 + 2); mb.I.Add(i0 + 1); mb.I.Add(i0); mb.I.Add(i0 + 3); mb.I.Add(i0 + 2);
+                    mb.I.Add(i0); mb.I.Add(i0 + 1); mb.I.Add(i0 + 2); mb.I.Add(i0); mb.I.Add(i0 + 2); mb.I.Add(i0 + 3);   // both faces
+                }
+                shaftMesh = mb.ToMesh("shaft", true);
+                shaftMat = new Material(ExploreArt.Shaft());
+            }
+            shaftMat.SetColor("_UnlitColor", new Color(1f, .86f, .6f) * (.1f * day));
+            if (shaftMats.Length < n) shaftMats = new Matrix4x4[n];
+            // the shaft leans toward the sun; a slanting sun makes longer shafts
+            for (int i = 0; i < n; i++)
+            {
+                var (g, w, len) = shaftSpots[i];
+                var rotS = Quaternion.FromToRotation(Vector3.up, sunLocal);
+                shaftMats[i] = l2w * Matrix4x4.TRS(g, rotS, new Vector3(w, len / Mathf.Max(elev, .35f), w));
+            }
+            var rp = new RenderParams(shaftMat) { shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off, receiveShadows = false };
+            Graphics.RenderMeshInstanced(rp, shaftMesh, 0, shaftMats, n, 0);
         }
 
         static void DrawSet(Kind k, Mesh mesh, List<Matrix4x4> local, Matrix4x4[] world, Matrix4x4 l2w, bool shadows)

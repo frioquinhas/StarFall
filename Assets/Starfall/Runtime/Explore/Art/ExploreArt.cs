@@ -69,9 +69,9 @@ namespace Starfall.Explore
             PlanetType.Gelado => new Color(.72f, .78f, .84f),
             PlanetType.Vulcanico => new Color(.36f, .3f, .3f),
             PlanetType.Exotico => new Color(.78f, .66f, .82f),
-            PlanetType.Oceanico => new Color(.66f, .72f, .68f),
+            PlanetType.Oceanico => new Color(.78f, .72f, .6f),
             PlanetType.Rochoso => new Color(.55f, .52f, .5f),
-            _ => new Color(.7f, .68f, .58f),
+            _ => new Color(.8f, .73f, .58f),
         };
 
         public static Material Stone(PlanetType t) => Build("stone" + t, () =>
@@ -211,6 +211,36 @@ namespace Starfall.Explore
             HDMaterial.ValidateMaterial(m);
             m.enableInstancing = true;
             return m;
+        });
+
+        /// <summary>Stylized warm bark: vertical fibres and furrows with a soft bump, a faint self-light so trunks never go black in crown shade.</summary>
+        public static Material Bark(Color tint) => Build($"bark{tint}", () =>
+        {
+            float H(float u, float v) { float fib = TF(u * 3, v, 10, 3); float furrow = Mathf.Abs(Mathf.Sin((u * 8 + TF(u, v, 3, 2, 4) * 2) * Mathf.PI)); return fib * .5f + Mathf.SmoothStep(.0f, .5f, furrow) * .5f; }
+            var alb = Tex(256, true, (u, v) =>
+            {
+                float h = H(u, v), moss = Mathf.Clamp01(TF(u, v, 5, 3, 31) * 2.2f - .4f);
+                var c = tint * (.62f + h * .55f);
+                c = Color.Lerp(c, new Color(.32f, .42f, .18f), moss * .35f);
+                c.a = 1; return c;
+            });
+            var m = Mats.Lit(Color.white, .1f, 0, alb); Normal(m, NormalFrom(H, 256, 4f), .9f);
+            Mats.SetEmissive(m, tint * .06f);
+            m.enableInstancing = true;
+            return m;
+        });
+
+        /// <summary>Additive sun-shaft card: soft across, fading at both ends, with faint dust streaks.</summary>
+        public static Material Shaft() => Build("shaft", () =>
+        {
+            var tex = Tex(64, true, (u, v) =>
+            {
+                float across = Mathf.Pow(Mathf.Sin(u * Mathf.PI), 2), ends = Mathf.SmoothStep(0, .25f, v) * Mathf.SmoothStep(1, .55f, v);
+                float streak = .75f + .25f * Mathf.Sin(u * 37 + Mathf.Sin(u * 11) * 3);
+                float k = across * ends * streak; return new Color(k, k, k, k);
+            });
+            tex.wrapMode = TextureWrapMode.Clamp;
+            var m = Mats.Glow(new Color(1f, .86f, .6f) * .1f, tex); m.enableInstancing = true; return m;
         });
 
         public static Material Wood() => Build("wood", () =>
