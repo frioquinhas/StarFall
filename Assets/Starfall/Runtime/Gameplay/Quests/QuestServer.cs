@@ -45,6 +45,13 @@ namespace Starfall.Gameplay.Quests
         readonly Dictionary<string, string> lastArrival = new();
         readonly Dictionary<string, Vector3> takenAt = new();
         readonly HashSet<string> welcomed = new();
+        readonly Dictionary<string, int> nickWait = new();
+        /// <summary>A player is about to be welcomed (player id, pirate). Saved progress is restored here.</summary>
+        public static event System.Action<string, PirateNet> PlayerJoining;
+        /// <summary>The world was just created (facts exist, galaxy sim exists). Saved world state is restored here.</summary>
+        public static event System.Action<QuestServer> WorldCreated;
+        /// <summary>Facts store created, before the galaxy sim reads it. Saved facts are imported here.</summary>
+        public static event System.Action<QuestServer, FactStore> FactsCreated;
         double lastTick;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -65,12 +72,14 @@ namespace Starfall.Gameplay.Quests
 
             Context = BuildContext(u.Sys);
             Facts = new FactStore();
+            FactsCreated?.Invoke(this, Facts);
             Generator = new QuestGenerator(Context, Facts);
             Book = new QuestBook(gs.Reputation, Facts);
             Story = new StoryCampaign(Context);
             Side = new SideStories(Context);
             Sim = new GalaxySim(Context, Facts);
             Sim.Event += OnGalaxyEvent;
+            WorldCreated?.Invoke(this);
 
             Book.StepCompleted += (p, q, s) =>
             {
@@ -130,7 +139,15 @@ namespace Starfall.Gameplay.Quests
             {
                 if (!pirate.IsSpawned) continue;
                 string player = GameplayServer.PlayerId(pirate.OwnerClientId);
-                if (welcomed.Add(player)) Welcome(player, now, epoch);
+                if (!welcomed.Contains(player))
+                {
+                    // wait a few seconds for the nickname so a saved captain gets their progress back first
+                    nickWait.TryGetValue(player, out int waited);
+                    if (string.IsNullOrEmpty(pirate.NickName) && waited < 5) { nickWait[player] = waited + 1; continue; }
+                    welcomed.Add(player);
+                    PlayerJoining?.Invoke(player, pirate);
+                    Welcome(player, now, epoch);
+                }
                 TrackArrival(player, pirate.transform.position, now);
                 if (sideCheck) OfferSideStories(player);
                 TrackEscape(player, pirate, now);
