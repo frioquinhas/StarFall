@@ -51,11 +51,11 @@ namespace Starfall.Explore
                 case PlanetType.Oceanico:
                     K(Tree(3, false), bark, .002f, 4f, 8f, 400, .04f, false, .1f, Leaf(new Color(.16f, .42f, .32f)));
                     K(Grass(2), Leaf(new Color(.2f, .48f, .38f)), .35f, .6f, 1.4f, 55, 0, true);
-                    K(Fan(), ExploreArt.Glowing(new Color(.3f, .7f, .8f), new Color(.2f, .9f, 1f), .22f), .004f, .8f, 2.2f, 160, 0, true);
+                    K(Fan(), ExploreArt.Glowing(new Color(.1f, .42f, .48f), new Color(.2f, .9f, 1f), .2f), .004f, .8f, 2.2f, 160, 0, true);
                     break;
                 case PlanetType.Exotico:
                     K(Mushroom(1), stalkMat, .003f, 4f, 11f, 420, .08f, false, .1f, ExploreArt.Glowing(new Color(.75f, .45f, .9f), new Color(.6f, .3f, 1f), .35f));
-                    K(Fan(), ExploreArt.Glowing(new Color(.95f, .5f, .8f), new Color(1f, .4f, .8f), .3f), .014f, .6f, 2f, 160, 0, true);
+                    K(Fan(), ExploreArt.Glowing(new Color(.68f, .24f, .52f), new Color(1f, .4f, .8f), .28f), .014f, .6f, 2f, 160, 0, true);
                     K(Grass(3), Leaf(new Color(.55f, .35f, .7f)), .3f, .5f, 1.2f, 55, 0, true);
                     K(Bulbs(), ExploreArt.Glowing(new Color(.5f, 1f, .9f), new Color(.3f, 1f, .85f), 1.5f), .03f, .3f, .8f, 120);
                     break;
