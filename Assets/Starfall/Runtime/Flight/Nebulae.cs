@@ -73,6 +73,8 @@ namespace Starfall.Flight
         // a camera that jumped (a cut, a test shot) gets the right fog and local clouds in the very frame it renders
         void BeforeCamera(ScriptableRenderContext ctx, Camera cam) { if (cam == Camera.main && (cam.transform.position - lastCam).sqrMagnitude > 1500f * 1500f) Refresh(cam, 0, true); }
         Vector3 lastCam;
+        /// <summary>Drop the cloud fog at once (a camera cut out of a cloud).</summary>
+        public void FogOff() { fogWeight = 0; currentDensity = 0; if (fogVolume) fogVolume.enabled = false; if (localFog) localFog.enabled = false; }
 
         void Update()
         {
@@ -280,13 +282,16 @@ namespace Starfall.Flight
             // fog
             float wantFog = Mathf.Clamp01(k * (current != null && current.Dust ? .6f : 1.3f));
             fogWeight = snap ? wantFog : Mathf.MoveTowards(fogWeight, wantFog, dt * .8f);
-            fogVolume.enabled = fogWeight > .002f; fogVolume.weight = fogWeight;
+            // weight stays 1: a partial weight blends with HDRP's default fog (grey, 400 m) and paints a grey wall.
+            // How thick it is comes from the mean free path instead, faded in log space.
+            fogVolume.enabled = fogWeight > .002f; fogVolume.weight = 1;
             if (current != null)
             {
                 var fc = (current.Dust ? new Color(.16f, .12f, .32f) * .25f : SpriteKit.Saturate(Color.Lerp(current.Rim, current.Mid, .35f), 1.3f) * .07f) * (1 + flash * 6f);
                 fog.color.value = fc;
                 fog.albedo.value = current.Dust ? new Color(.35f, .3f, .45f) : Color.Lerp(current.Core, Color.white, .3f);
-                fog.meanFreePath.value = current.Dust ? 16000f : Mathf.Lerp(10000f, 3500f, k);
+                float mfp = current.Dust ? 16000f : Mathf.Lerp(10000f, 3500f, k);
+                fog.meanFreePath.value = Mathf.Exp(Mathf.Lerp(Mathf.Log(4e6f), Mathf.Log(mfp), fogWeight));
                 // dust streams: plain distance fog only, volumetric scattering turned them into a beige wall
                 fog.enableVolumetricFog.value = !current.Dust;
             }
