@@ -72,6 +72,55 @@ namespace Starfall.World
         }
 
         public bool Near(Vector3 p, float range) => (p - Center).sqrMagnitude < range * range;
+
+        /// <summary>Solid test for a sphere (ships, flying pirates): pushes it out of the rock, spire and dock arms.</summary>
+        public bool PushOut(ref Vector3 p, float r, out Vector3 normal)
+        {
+            normal = Vector3.zero; bool hit = false;
+            if (!Near(p, RockRadius * 3f + SpireHeight + r)) return false;
+            var d = p - Center;
+            // hanging rock: an ellipsoid under the plaza, plus the plaza disc itself
+            if (d.y < 1f)
+            {
+                float ry = d.y < 0 ? RockRadius * 2.3f : 3f;
+                var q = new Vector3(d.x / (RockRadius + r), d.y / (ry + r), d.z / (RockRadius + r));
+                if (q.sqrMagnitude < 1f)
+                {
+                    var n = new Vector3(q.x / (RockRadius + r), q.y / (ry + r), q.z / (RockRadius + r)).normalized;
+                    if (d.y > -2f) n = Vector3.up;       // on top: push up onto the plaza
+                    var qn = q.normalized; var surf = Center + new Vector3(qn.x * (RockRadius + r), qn.y * (ry + r), qn.z * (RockRadius + r));
+                    p = d.y > -2f ? new Vector3(p.x, Center.y + r, p.z) : surf;
+                    normal = n; hit = true; d = p - Center;
+                }
+            }
+            // the spire: a tapering column
+            if (d.y > 0 && d.y < SpireHeight)
+            {
+                var flat = new Vector2(d.x, d.z); float min = SpireRadius(d.y, SpireHeight) + r;
+                if (flat.magnitude < min)
+                {
+                    var f = flat.sqrMagnitude > 1e-4f ? flat.normalized : Vector2.right;
+                    p = new Vector3(Center.x + f.x * min, p.y, Center.z + f.y * min);
+                    normal = new Vector3(f.x, 0, f.y); hit = true;
+                }
+            }
+            // dock arms: boxes 10 m wide and 3 m thick under each walkway
+            for (int i = 1; i < Platforms.Count; i++)
+            {
+                var pl = Platforms[i]; var c = pl.Top + Vector3.down * 1.5f;
+                var l = Quaternion.Inverse(pl.Rot) * (p - c);
+                var half = new Vector3(pl.Half.x + r, 1.5f + r, pl.Half.y + r);
+                if (Mathf.Abs(l.x) >= half.x || Mathf.Abs(l.y) >= half.y || Mathf.Abs(l.z) >= half.z) continue;
+                // leave by the nearest face
+                float ex = half.x - Mathf.Abs(l.x), ey = half.y - Mathf.Abs(l.y), ez = half.z - Mathf.Abs(l.z);
+                Vector3 nl;
+                if (ey <= ex && ey <= ez) { l.y = Mathf.Sign(l.y) * half.y; nl = new Vector3(0, Mathf.Sign(l.y), 0); }
+                else if (ex <= ez) { l.x = Mathf.Sign(l.x) * half.x; nl = new Vector3(Mathf.Sign(l.x), 0, 0); }
+                else { l.z = Mathf.Sign(l.z) * half.z; nl = new Vector3(0, 0, Mathf.Sign(l.z)); }
+                p = c + pl.Rot * l; normal = pl.Rot * nl; hit = true;
+            }
+            return hit;
+        }
     }
 
     public static class PortBuilder

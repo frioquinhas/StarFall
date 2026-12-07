@@ -136,10 +136,11 @@ namespace Starfall.Net
             var flat = Vector3.Lerp(new Vector3(vel.x, 0, vel.z), want * speed, 1 - Mathf.Exp(-dt * (grounded ? 12 : 2)));
             vel = new Vector3(flat.x, vel.y - 15f * dt, flat.z);
             if (grounded && GameInput.Jump) { vel.y = GameInput.Sprint ? 7.5f : 6.2f; grounded = false; if (GameInput.Sprint) { vel.x *= 1.25f; vel.z *= 1.25f; } }
+            float feetBefore = pos.y;
             pos += vel * dt;
             if (want.sqrMagnitude > .01f) facing = Quaternion.Slerp(facing, Quaternion.LookRotation(want), dt * 12);
 
-            if (ShipBuilder.DeckHeight(sm, pos, out float h, out Vector3 clamped))
+            if (ShipBuilder.DeckHeight(sm, pos, out float h, out Vector3 clamped, feetBefore))
             {
                 bool overRail = pos.y > h + .9f;   // a good jump clears the rail
                 if (!overRail) { pos.x = clamped.x; pos.z = clamped.z; }
@@ -251,13 +252,29 @@ namespace Starfall.Net
             }
             if (body != null && body.IsStar && surf < body.Radius * .3f) Hud.Toast("O calor da estrela está a queimar o teu casaco!");
 
-            // land on any ship deck we drift onto
+            // the port's rock, spire and arms are solid
+            if (port != null && port.PushOut(ref pos, .4f, out var pn)) { float vn = Vector3.Dot(vel, pn); if (vn < 0) vel -= pn * vn; }
+
+            // land on any ship deck we drift onto; otherwise hulls are solid
             foreach (var s in ShipNet.All)
             {
                 if (s.Model == null) continue;
                 var local = s.transform.InverseTransformPoint(pos);
                 if (local.sqrMagnitude > s.Model.Radius * s.Model.Radius) continue;
-                if (ShipBuilder.DeckHeight(s.Model, local, out float h, out _) && local.y > h - .4f && local.y < h + 1.6f)
+                bool onDeck = ShipBuilder.DeckHeight(s.Model, local, out float h, out _, local.y) && local.y > h - .4f && local.y < h + 1.6f;
+                if (!onDeck && ShipBuilder.InsideHull(s.Model, local, .35f))
+                {
+                    // push out sideways or downwards, away from the keel line
+                    var centre = new Vector3(0, local.y > 0 ? local.y : -.4f * s.Model.Scale, local.z);
+                    var dir = local - centre; if (dir.sqrMagnitude < 1e-4f) dir = Vector3.right * Mathf.Sign(local.x + 1e-3f);
+                    dir.Normalize();
+                    for (int it = 0; it < 40 && ShipBuilder.InsideHull(s.Model, local, .35f); it++) local += dir * .1f;
+                    pos = s.transform.TransformPoint(local);
+                    var wn = s.transform.rotation * dir; var rel = vel - s.Velocity; float vn = Vector3.Dot(rel, wn);
+                    if (vn < 0) vel -= wn * vn;
+                    continue;
+                }
+                if (onDeck)
                 {
                     var relVel = Quaternion.Inverse(s.transform.rotation) * (vel - s.Velocity);
                     if (relVel.y <= 1f) { ship = s; mode = PirateMode.Deck; pos = new Vector3(local.x, h, local.z); vel = new Vector3(relVel.x, 0, relVel.z) * .3f; grounded = true; facing = Quaternion.Inverse(s.transform.rotation) * facing; facing = Quaternion.Euler(0, facing.eulerAngles.y, 0); Hud.Toast("A bordo da " + s.DisplayName); return; }

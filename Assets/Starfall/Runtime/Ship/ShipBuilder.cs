@@ -419,7 +419,12 @@ namespace Starfall.Ship
         }
 
         // Walkable deck as a height field in ship-local metres. Returns false when off the deck.
-        public static bool DeckHeight(ShipModel sm, Vector3 local, out float height, out Vector3 clamped)
+        // the stern castle: walls on three sides, stairs up on the port side of its front wall (design units)
+        public const float CastleZ0 = 4.05f, CastleZ1 = 6.75f, CastleHalfW = 1.25f, CastleTop = 1.71f;
+        static bool HasCastle(ShipModel sm) => SystemGenerator.Classes[sm.Class].Masts > 1 && sm.Class != ShipClass.Bote;
+
+        /// <summary>Walkable deck height. feetY (ship-local metres) lets the castle act as a wall for someone on the main deck.</summary>
+        public static bool DeckHeight(ShipModel sm, Vector3 local, out float height, out Vector3 clamped, float feetY = float.MaxValue)
         {
             float s = sm.Scale; var p = local / s;
             float t = p.z / L + .5f;
@@ -429,7 +434,25 @@ namespace Starfall.Ship
             if (Mathf.Abs(p.x) > w + .35f) return false;               // stepped over the rail: you fall off
             p.x = Mathf.Clamp(p.x, -w, w);                             // rails keep you on board unless you jump them
             float h = Lift(t);
-            if (SystemGenerator.Classes[sm.Class].Masts > 1 && sm.Class != ShipClass.Bote && Mathf.Abs(p.x) < 1.25f && p.z > 4.05f && p.z < 6.75f) h = 1.71f; // castle roof
+            if (HasCastle(sm))
+            {
+                // stairs: a ramp on the port side just in front of the castle
+                if (p.x < -CastleHalfW + .7f && p.x > -CastleHalfW && p.z > CastleZ0 - .65f && p.z <= CastleZ0)
+                    h = Mathf.Lerp(Lift(Tz(CastleZ0 - .65f)), CastleTop, (p.z - (CastleZ0 - .65f)) / .65f);
+                else if (Mathf.Abs(p.x) < CastleHalfW && p.z > CastleZ0 && p.z < CastleZ1)
+                {
+                    if (feetY / s < CastleTop - .45f)
+                    {
+                        // below the roof: the castle is a wall, step back out by the nearest side
+                        float dFront = p.z - CastleZ0, dBack = CastleZ1 - p.z, dSide = CastleHalfW - Mathf.Abs(p.x);
+                        if (dFront <= dSide && dFront <= dBack) p.z = CastleZ0 - .02f;
+                        else if (dBack <= dSide) p.z = CastleZ1 + .02f;
+                        else p.x = Mathf.Sign(p.x) * (CastleHalfW + .02f);
+                        h = Lift(Mathf.Clamp(p.z / L + .5f, 0, 1));
+                    }
+                    else h = CastleTop;   // castle roof
+                }
+            }
             foreach (var m in sm.Masts) { var d = new Vector2(p.x * s - m.x, p.z * s - m.y); if (d.magnitude < .35f * s * .4f + .3f) { var push = d.normalized * (.35f * s * .4f + .3f); p.x = (m.x + push.x) / s; p.z = (m.y + push.y) / s; } }
             clamped = new Vector3(p.x * s, local.y, p.z * s);
             height = h * s;
