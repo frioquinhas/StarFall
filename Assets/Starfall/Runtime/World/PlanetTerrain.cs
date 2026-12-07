@@ -78,8 +78,8 @@ namespace Starfall.World
     {
         const int Res = 32;               // quads per chunk side
         const float SplitK = 2.4f;        // split while camera distance < SplitK * chunk size
-        const float MinChunk = 60f;       // metres: smallest chunk edge
-        const int BuildsPerFrame = 6;
+        const float MinChunk = 28f;       // metres: smallest chunk edge
+        const int BuildsPerFrame = 10;
 
         static readonly List<PlanetLod> all = new();
         public static void ClearAll() { foreach (var l in all) if (l) Destroy(l.gameObject); all.Clear(); }

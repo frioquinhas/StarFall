@@ -110,6 +110,7 @@ namespace Starfall.World
             Port = PortLayout.Compute(Sys);
             PortBuilder.Build(Port, root);
             SpaceDressing.Build(Sys, root, starR);
+            AtmosphereSky.Create(root);
             Ready = true; Progress = 1; Status = "Pronto";
         }
 
