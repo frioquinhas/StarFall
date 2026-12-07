@@ -34,6 +34,7 @@ namespace Starfall.World
         public float inkFar = 1500f;
         public float grain = .03f;
         public bool paintedPass = true;
+        public bool dayShafts = true;
 
         public static void Apply(Transform root, VolumeProfile prof, Light sun, Light fill)
         {
@@ -191,7 +192,7 @@ namespace Starfall.World
             float shafts = air * day;
             if (dayFog != null)
             {
-                dayFog.enabled.value = shafts > .02f;
+                dayFog.enabled.value = dayShafts && shafts > .02f;
                 dayFog.meanFreePath.value = Mathf.Lerp(20000f, 1800f, shafts);
                 var fc = Color.Lerp(tint, new Color(.86f, .9f, .98f), .5f) * .9f;
                 dayFog.color.value = fc;
@@ -221,7 +222,9 @@ namespace Starfall.World
         {
             // test switch for unattended screenshot runs (AutoTest/look_debug.txt), never in builds
             var p = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..", "AutoTest", "look_debug.txt"));
-            if (System.IO.File.Exists(p) && System.IO.File.ReadAllText(p).Contains("nopaint")) paintedPass = false;
+            var dbg = System.IO.File.Exists(p) ? System.IO.File.ReadAllText(p) : "";
+            if (dbg.Contains("nopaint")) paintedPass = false;
+            if (dbg.Contains("nofog")) dayShafts = false;
         }
 #endif
 
