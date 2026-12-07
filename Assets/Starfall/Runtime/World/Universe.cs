@@ -28,7 +28,7 @@ namespace Starfall.World
         public float Progress { get; private set; }
         public string Status { get; private set; } = "";
 
-        Transform root; Light sun, fill, camFill; Volume volume; Cubemap sky;
+        Transform root; Light sun, fill, camFill; Volume volume; Cubemap sky; ColorAdjustments grade; IndirectLightingController indirect;
         readonly List<(Material mat, Transform planet)> atmospheres = new();
         readonly List<(Material mat, Transform planet, float radius, MeshRenderer mr)> cloudLayers = new();
         readonly List<(Transform t, float size)> billboards = new();
@@ -259,12 +259,12 @@ namespace Starfall.World
             var hd = prof.Add<HDRISky>(true); hd.hdriSky.Override(sky); hd.exposure.Override(0f); hd.multiplier.Override(1f);
             var ex = prof.Add<Exposure>(true); ex.mode.Override(ExposureMode.Fixed); ex.fixedExposure.Override(0f);
             var fog = prof.Add<Fog>(true); fog.enabled.Override(false);
-            var il = prof.Add<IndirectLightingController>(true); il.indirectDiffuseLightingMultiplier.Override(3f); il.reflectionLightingMultiplier.Override(1.6f);
+            var il = indirect = prof.Add<IndirectLightingController>(true); il.indirectDiffuseLightingMultiplier.Override(3f); il.reflectionLightingMultiplier.Override(1.6f);
             var shadows = prof.Add<HDShadowSettings>(true); shadows.maxShadowDistance.Override(600f);
             // painterly grade: warm golden highlights, violet shadows, soft glow
             var bloom = prof.Add<Bloom>(true); bloom.intensity.Override(.06f); bloom.scatter.Override(.45f); bloom.threshold.Override(3f);
             var tm = prof.Add<Tonemapping>(true); tm.mode.Override(TonemappingMode.ACES);
-            var ca = prof.Add<ColorAdjustments>(true); ca.saturation.Override(14f); ca.contrast.Override(6f); ca.postExposure.Override(-.15f);
+            var ca = grade = prof.Add<ColorAdjustments>(true); ca.saturation.Override(14f); ca.contrast.Override(6f); ca.postExposure.Override(-.15f);
             var st = prof.Add<SplitToning>(true); st.shadows.Override(new Color(.38f, .4f, .62f)); st.highlights.Override(new Color(1f, .78f, .46f)); st.balance.Override(10f);
             var vg = prof.Add<Vignette>(true); vg.intensity.Override(.28f); vg.smoothness.Override(.5f);
         }
@@ -290,6 +290,23 @@ namespace Starfall.World
             if (fill) fill.transform.rotation = Quaternion.LookRotation(-sunDir + Vector3.down * .35f);
             if (camFill) camFill.transform.position = cp + sunDir * 25f + cam.transform.up * 12f;
             foreach (var (mat, planet) in atmospheres) mat.SetVector("_SunDir", -(planet.position - sc).normalized);
+            // on a planet's day side the sky dome, bright ground and the space-tuned fill lights add up to a washed-out
+            // frame: pull exposure and the indirect boost down there (space keeps its own grade)
+            if (grade != null && indirect != null)
+            {
+                float dayAir = 0;
+                var nb = Nearest(cp, out float nalt);
+                if (nb != null && !nb.IsStar && nb.Planet != null && nalt < nb.Radius * .3f)
+                {
+                    var nup = (cp - nb.Center).normalized;
+                    float day = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-.1f, .35f, Vector3.Dot(nup, -sunDir)));
+                    dayAir = day * (1 - Mathf.SmoothStep(0, 1, nalt / (nb.Radius * .3f)));
+                }
+                grade.postExposure.value = Mathf.Lerp(-.15f, -.75f, dayAir);
+                grade.contrast.value = Mathf.Lerp(6f, 16f, dayAir);
+                indirect.indirectDiffuseLightingMultiplier.value = Mathf.Lerp(3f, 1.4f, dayAir);
+                if (camFill) camFill.intensity = Mathf.Lerp(45000f, 12000f, dayAir);
+            }
             // the cloud shell is a painted sphere: from close by it would be a flat blurry sheet, so it thins out as the
             // camera comes down to it and is gone below it (the sky dome takes over down there)
             foreach (var (mat, planet, radius, mr) in cloudLayers)
