@@ -30,16 +30,16 @@ namespace Starfall.Gameplay.Quests
 
         static readonly Dictionary<TensionKind, Pattern[]> PatternsFor = new()
         {
-            { TensionKind.RichRoute,     new[] { Pattern.ConvoyRaid, Pattern.Smuggling } },
+            { TensionKind.RichRoute,     new[] { Pattern.ConvoyRaid, Pattern.Smuggling, Pattern.Escort, Pattern.Heist } },
             { TensionKind.ShipWanted,    new[] { Pattern.ShipTheftContract } },
             { TensionKind.Prisoner,      new[] { Pattern.Rescue } },
             { TensionKind.MonsterThreat, new[] { Pattern.MonsterHunt } },
-            { TensionKind.LostTreasure,  new[] { Pattern.LostTreasure } },
-            { TensionKind.Shortage,      new[] { Pattern.Smuggling } },
-            { TensionKind.Mystery,       new[] { Pattern.Investigation } },
-            { TensionKind.Oppression,    new[] { Pattern.Rebellion, Pattern.Rescue } },
-            { TensionKind.Rivalry,       new[] { Pattern.CaptainDuel, Pattern.ShipTheftContract } },
-            { TensionKind.Revenge,       new[] { Pattern.ConvoyRaid, Pattern.CaptainDuel, Pattern.ShipTheftContract } },
+            { TensionKind.LostTreasure,  new[] { Pattern.LostTreasure, Pattern.Salvage } },
+            { TensionKind.Shortage,      new[] { Pattern.Smuggling, Pattern.Escort } },
+            { TensionKind.Mystery,       new[] { Pattern.Investigation, Pattern.Salvage } },
+            { TensionKind.Oppression,    new[] { Pattern.Rebellion, Pattern.Rescue, Pattern.Sabotage } },
+            { TensionKind.Rivalry,       new[] { Pattern.CaptainDuel, Pattern.ShipTheftContract, Pattern.Sabotage } },
+            { TensionKind.Revenge,       new[] { Pattern.ConvoyRaid, Pattern.CaptainDuel, Pattern.ShipTheftContract, Pattern.Heist, Pattern.Sabotage } },
             { TensionKind.Bounty,        new[] { Pattern.BountyHunt } },
         };
 
@@ -198,6 +198,9 @@ namespace Starfall.Gameplay.Quests
                 v[key] = p.Title + " " + p.Name;
                 v[key + "_name"] = p.Name;
             }
+            // texts may name a contact even when the job has none: the giver is their own contact then
+            if (!v.ContainsKey("contact")) { v["contact"] = v["giver"]; v["contact_name"] = v["giver_name"]; }
+            if (!v.ContainsKey("rival")) { v["rival"] = "um capitão rival"; v["rival_name"] = "o rival"; }
             var far = ctx.Locations.FindAll(l => l.Id != loc.Id);
             v["far"] = far.Count > 0 ? r.Pick(far).Name : loc.Name;
             v["hideout"] = PickName(r, LocationKind.Nebula, LocationKind.AsteroidBelt, LocationKind.FloatingPort) ?? v["far"];

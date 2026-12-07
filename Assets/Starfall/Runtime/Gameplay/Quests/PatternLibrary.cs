@@ -12,7 +12,8 @@ namespace Starfall.Gameplay.Quests
         {
             Pattern.ConvoyRaid => 9000, Pattern.ShipTheftContract => 7000, Pattern.Rescue => 6000,
             Pattern.MonsterHunt => 8000, Pattern.LostTreasure => 10000, Pattern.Smuggling => 4500,
-            Pattern.Investigation => 5000, Pattern.Rebellion => 7500, Pattern.BountyHunt => 8500, _ => 6500
+            Pattern.Investigation => 5000, Pattern.Rebellion => 7500, Pattern.BountyHunt => 8500,
+            Pattern.Escort => 5500, Pattern.Salvage => 6000, Pattern.Sabotage => 7000, Pattern.Heist => 11000, _ => 6500
         };
 
         public static string Title(Pattern p) => p switch
@@ -26,6 +27,10 @@ namespace Starfall.Gameplay.Quests
             Pattern.Investigation => "[O que aconteceu em|O silêncio de|As cinzas de] {loc}",
             Pattern.Rebellion => "[Revolta|Bandeira livre|Correntes partidas] em {loc}",
             Pattern.BountyHunt => "[Procurado|Prémio|Cabeça a prémio]: {target_name}",
+            Pattern.Escort => "[Escolta|Guarda-costas|Rota segura]: {good} até {far}",
+            Pattern.Salvage => "[Salvados|O naufrágio|Os restos] da {ship}",
+            Pattern.Sabotage => "[Sabotagem|Fogo na doca|Pólvora e silêncio] em {loc}",
+            Pattern.Heist => "[O cofre de|O golpe a|A fortuna de] {target_name}",
             _ => "[Duelo|Ajuste de contas|Encontro marcado] com {rival}"
         };
 
@@ -40,6 +45,10 @@ namespace Starfall.Gameplay.Quests
             Pattern.Investigation => "{loc} [calou-se há dias|ardeu numa noite|ficou vazia de um dia para o outro]. {giver} quer saber quem foi e [porquê|quem vai pagar|onde estão os colonos].",
             Pattern.Rebellion => "{opp} [aperta|sufoca|explora] os colonos de {loc}. {giver} organiza uma revolta e precisa de [armas|um capitão|alguém que não tenha nada a perder].",
             Pattern.BountyHunt => "{party} pôs um prémio pela cabeça de {target}. Foi visto pela última vez perto de {loc}. [Vivo ou morto.|O prémio paga-se à entrega.|Não és o único caçador atrás dele.]",
+            Pattern.Escort => "{giver} tem um carregamento de {good} em {loc} que tem de chegar a {far}. [Há saqueadores na rota.|{opp} quer a carga.|Ninguém mais aceita o trabalho.] Paga [à chegada|bem|metade agora, metade lá].",
+            Pattern.Salvage => "A {ship} [afundou-se|partiu-se ao meio|ficou à deriva] perto de {loc} com {good} no porão. {giver} quer a carga antes que {opp} [lá chegue|a reclame|apague as provas].",
+            Pattern.Sabotage => "{opp} [constrói uma fortaleza|prepara uma frota|guarda pólvora] em {loc}. {giver} quer [tudo pelos ares|a doca em chamas|os canhões calados] antes da próxima lua.",
+            Pattern.Heist => "{target} guarda [uma fortuna|o soldo de uma armada|{treasure}] num cofre em {loc}. {giver} tem [a planta|um homem lá dentro|a combinação de metade das fechaduras]. O resto é contigo.",
             _ => "{rival} [jurou afundar-te|diz que és um grumete com sorte|quer o teu lugar na Irmandade]. [Marcou encontro|Espera-te|Desafia-te] em {loc}."
         };
 
@@ -115,6 +124,35 @@ namespace Starfall.Gameplay.Quests
                     b.Step(b.O(Defeat, "Derrotar {target_name}", target),
                            b.O(Board, "Abordar a nave de {target_name} e prendê-lo", target, a: Approach.Stealth));
                     b.Step(b.O(Deliver, "Entregar a prova a {party} em {port}", "bounty-proof", IdOf(b, ctx, "port", loc)));
+                    break;
+                case Pattern.Escort:
+                    b.Step(b.O(Talk, "Receber a carga de {giver} em {loc}", giver, a: Approach.Talk));
+                    b.Step(b.O(Defend, "Proteger a carga dos saqueadores", "raiders", count: 2),
+                           b.O(Escape, "Despistar os saqueadores pelas nebulosas", "raiders", a: Approach.Stealth));
+                    b.Step(b.O(Deliver, "Entregar {good} em {far}", "escort-cargo", IdOf(b, ctx, "far", loc)));
+                    break;
+                case Pattern.Salvage:
+                    b.Step(b.O(GoTo, "Encontrar os destroços perto de {loc}"));
+                    b.Step(b.O(Board, "Entrar nos destroços da {ship}", "wreck"));
+                    b.Step(b.O(Retrieve, "Recuperar a carga", "salvage", count: 3));
+                    b.Step(b.O(Escape, "Sair antes que {opp} chegue", "salvage-patrol"));
+                    break;
+                case Pattern.Sabotage:
+                    b.Step(b.O(Scan, "Estudar as defesas de {loc}", "defenses", count: 2, a: Approach.Stealth),
+                           b.O(Talk, "Arranjar um cúmplice lá dentro com {contact}", contact, a: Approach.Talk));
+                    b.Step(b.O(Board, "Entrar às escondidas", "facility", a: Approach.Stealth),
+                           b.O(Defeat, "Abrir caminho a tiro", "facility-guards", count: 3));
+                    b.Step(b.O(Retrieve, "Plantar as cargas no paiol", "powder-store"));
+                    b.Step(b.O(Escape, "Fugir antes da explosão", "explosion"));
+                    break;
+                case Pattern.Heist:
+                    b.Step(b.O(Talk, "Ouvir o plano de {contact}", contact, a: Approach.Talk),
+                           b.O(Scan, "Estudar o cofre de {target_name}", "vault", count: 2, a: Approach.Stealth));
+                    b.Step(b.O(Retrieve, "Roubar a chave do cofre", "vault-key", a: Approach.Stealth),
+                           b.O(Defeat, "Arrancar a chave aos guardas", "vault-guards", count: 3));
+                    b.Step(b.O(Board, "Entrar no cofre em {loc}", "vault"));
+                    b.Step(b.O(Retrieve, "Encher os sacos", "vault-gold", count: 2));
+                    b.Step(b.O(Escape, "Fugir com o saque", "vault-alarm"));
                     break;
                 default: // CaptainDuel
                     b.Step(b.O(GoTo, "Ir ao encontro em {loc}"));
@@ -192,6 +230,9 @@ namespace Starfall.Gameplay.Quests
                 case Pattern.LostTreasure: win.Add(Effect.Fact(FactKinds.TreasureTaken, loc.Id)); win.Add(Effect.Item(b.Quest.Legendary ? "legendary-artifact" : "treasure-chest")); break;
                 case Pattern.Rebellion: win.Add(Effect.Fact(FactKinds.ColonyFreed, loc.Id, t.Opponent.ToString())); break;
                 case Pattern.CaptainDuel: win.Add(Effect.Kill(b.Cast(Role.Rival))); break;
+                case Pattern.Salvage: win.Add(Effect.Item("salvage-crate")); break;
+                case Pattern.Heist: win.Add(Effect.Item("treasure-chest")); win.Add(Effect.Fact(FactKinds.NpcWronged, b.Cast(Role.Target))); break;
+                case Pattern.Sabotage: win.Add(Effect.Fact("faction.sabotaged", loc.Id, t.Opponent.ToString())); break;
                 case Pattern.BountyHunt: win.Add(Effect.Fact(Law.LawFacts.BountyClaimed, t.Subject)); if (!t.Subject.StartsWith("client:")) win.Add(Effect.Kill(t.Subject)); break;
             }
             b.Outcome("success", "[Missão cumprida.|Feito.|O teu nome corre pelos portos.] {giver} paga o combinado.", win.ToArray());

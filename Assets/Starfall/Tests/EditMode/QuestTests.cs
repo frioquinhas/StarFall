@@ -185,5 +185,21 @@ namespace Starfall.Tests
                 foreach (var o in gen.Offer(P, new RecentHistory(), 0, epoch, 9))
                     Assert.AreNotEqual(q.Id, o.Id);
         }
-    }
+    
+        [Test]
+        public void EveryPatternBuildsWithFilledText()
+        {
+            var gen = new QuestGenerator(World(), new FactStore());
+            foreach (Pattern p in System.Enum.GetValues(typeof(Pattern)))
+                for (int i = 0; i < 8; i++)
+                {
+                    var t = new Tension { Kind = TensionKind.RichRoute, Party = Faction.Livre, Opponent = Faction.Companhia, LocationId = i % 2 == 0 ? "planet:1" : "port:0", Subject = "npc:x" };
+                    var q = gen.Build(t, p, i, i, 0, QuestGenerator.MaxDepth, null)[0];
+                    StringAssert.DoesNotContain("{", q.Title + q.Briefing, p.ToString());
+                    foreach (var s in q.Steps) foreach (var o in s.Options) StringAssert.DoesNotContain("{", o.Text, p.ToString());
+                    foreach (var o in q.Outcomes) StringAssert.DoesNotContain("{", o.Text, p.ToString());
+                    Assert.Greater(q.Reward, 0, p.ToString());
+                }
+        }
+}
 }
