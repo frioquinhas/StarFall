@@ -77,12 +77,12 @@ namespace Starfall.EditorTools
                 AssetDatabase.Refresh();
                 if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
                 Status();
-                var req = Path.Combine(Root, "request.txt");
-                if (!File.Exists(req) || EditorUtility.scriptCompilationFailed) return;
-                var lines = File.ReadAllLines(req);
-                string id = Arg(lines, "id");
-                if (string.IsNullOrEmpty(id) || id == EditorPrefs.GetString("sf_at_done", "")) return;
+                if (EditorUtility.scriptCompilationFailed) return;
+                var req = NextRequest(out var lines, out var id);
+                if (req == null) return;
+                SessionState.SetString("sf_at_req", req);
                 SessionState.SetString("sf_at_id", id);
+                try { File.WriteAllText(Path.Combine(Root, "active.txt"), id); } catch { }
                 SessionState.SetInt("sf_at_phase", 0);
                 SessionState.SetInt("sf_at_shot", 0);
                 lock (log) log.Clear();
@@ -92,6 +92,27 @@ namespace Starfall.EditorTools
             }
             if (active == "" || !EditorApplication.isPlaying) return;
             RunInPlay(active, now);
+        }
+
+        // Requests: AutoTest/request.txt, then every AutoTest/queue/*.txt in name order (several threads can queue
+        // runs without overwriting each other). A request is done once out/<id>/log.txt exists.
+        static string NextRequest(out string[] lines, out string id)
+        {
+            var files = new List<string> { Path.Combine(Root, "request.txt") };
+            var q = Path.Combine(Root, "queue");
+            if (Directory.Exists(q)) { var qs = Directory.GetFiles(q, "*.txt"); System.Array.Sort(qs, System.StringComparer.Ordinal); files.AddRange(qs); }
+            foreach (var f in files)
+            {
+                if (!File.Exists(f)) continue;
+                try
+                {
+                    var l = File.ReadAllLines(f); var i = Arg(l, "id");
+                    if (string.IsNullOrEmpty(i) || File.Exists(Path.Combine(Root, "out", i, "log.txt"))) continue;
+                    lines = l; id = i; return f;
+                }
+                catch { }
+            }
+            lines = null; id = null; return null;
         }
 
         static string Arg(string[] lines, string key)
@@ -116,7 +137,8 @@ namespace Starfall.EditorTools
         static void RunInPlay(string id, double now)
         {
             int phase = SessionState.GetInt("sf_at_phase", 0);
-            var lines = File.Exists(Path.Combine(Root, "request.txt")) ? File.ReadAllLines(Path.Combine(Root, "request.txt")) : new string[0];
+            var reqPath = SessionState.GetString("sf_at_req", Path.Combine(Root, "request.txt"));
+            var lines = File.Exists(reqPath) ? File.ReadAllLines(reqPath) : new string[0];
             if (lastFrame > 0) { frameMs.Add((float)((now - lastFrame) * 1000)); if (frameMs.Count > 2000) frameMs.RemoveAt(0); }
             lastFrame = now;
             var game = StarfallGame.Instance;
@@ -200,6 +222,7 @@ namespace Starfall.EditorTools
             }
             catch (System.Exception e) { Debug.LogException(e); }
             EditorPrefs.SetString("sf_at_done", id);
+            try { File.Delete(Path.Combine(Root, "active.txt")); } catch { }
             SessionState.SetString("sf_at_id", "");
             frameMs.Clear(); lastFrame = 0; phaseStart = 0;
             Status("finished " + id + " " + result);
