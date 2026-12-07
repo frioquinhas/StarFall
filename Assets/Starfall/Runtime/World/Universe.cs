@@ -270,6 +270,8 @@ namespace Starfall.World
             var ca = grade = prof.Add<ColorAdjustments>(true); ca.saturation.Override(14f); ca.contrast.Override(6f); ca.postExposure.Override(-.15f);
             var st = prof.Add<SplitToning>(true); st.shadows.Override(new Color(.38f, .4f, .62f)); st.highlights.Override(new Color(1f, .78f, .46f)); st.balance.Override(10f);
             var vg = prof.Add<Vignette>(true); vg.intensity.Override(.28f); vg.smoothness.Override(.5f);
+            // shadows, AO, reflections, light balance, warm/cool grade and the painted full-screen pass (World/CinematicLook.cs)
+            CinematicLook.Apply(root, prof, sun, fill);
         }
 
         public void Clear()

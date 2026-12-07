@@ -1,0 +1,215 @@
+// The global "painted adventure film" look, layered on the volume and lights Universe sets up:
+//  - real sun shadows: 4 cascades, 2K map, contact shadows on the sun, micro-shadowing, SSAO
+//  - screen-space reflections on smooth surfaces (brass, lacquer, water, glass)
+//  - a grade with warm golden lights against cool blue-violet shadows (instead of one orange wash)
+//  - a full-screen painted pass (Resources/Starfall/Shaders/PaintedFilter.shader): brush strokes, warm ink
+//    outlines, canvas grain, and aerial haze inside a planet's air (HDRP's height fog cannot be used: it assumes
+//    a flat world with "up" = +Y and blacked out the sun on our round planets)
+//  - on planets the shadowless fill light becomes a sky light, so shade is blue-violet instead of black
+// Everything lives here so the other systems only need one call: CinematicLook.Apply(...).
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.HighDefinition;
+
+namespace Starfall.World
+{
+    [DefaultExecutionOrder(100)]   // after Universe, so the sky-light override below wins
+    public sealed class CinematicLook : MonoBehaviour
+    {
+        public static CinematicLook Instance { get; private set; }
+
+        VolumeProfile prof;
+        CustomPassVolume passVol;
+        Material painted;
+        Light fill, sunLight, camFill; Color fillColor; float fillIntensity;
+        IndirectLightingController indirect;
+        bool castersFixed;
+        Color haze; float hazeDensity;
+
+        // tuning (kept as fields so they are easy to tweak from the inspector while playing)
+        [Range(0, 1)] public float brush = .55f;
+        public float brushRadius = 2.5f;
+        [Range(0, 1)] public float ink = .65f;
+        public float inkFar = 1500f;
+        public float grain = .03f;
+        public bool paintedPass = true;
+
+        public static void Apply(Transform root, VolumeProfile prof, Light sun, Light fill)
+        {
+            var go = new GameObject("Visual de filme pintado"); go.transform.SetParent(root, false);
+            var look = go.AddComponent<CinematicLook>();
+            look.prof = prof;
+            look.Configure(sun, fill);
+            Instance = look;
+        }
+
+        void OnDestroy() { if (Instance == this) Instance = null; if (painted) Destroy(painted); }
+
+        void Configure(Light sun, Light fillLight)
+        {
+            fill = fillLight; sunLight = sun;
+            // softer, cooler light balance: Universe's camera light (45 klm) and 3x indirect boost flattened every
+            // shadow and blew out the ground near the camera; the fill turns cool blue-violet against the warm sun
+            if (fill) { fill.color = new Color(.5f, .56f, .92f); fill.intensity = .8f; fillColor = fill.color; fillIntensity = fill.intensity; }
+            foreach (var l in transform.parent.GetComponentsInChildren<Light>(true))
+                if (l.type == LightType.Point && l.name.StartsWith("Luz da c")) { camFill = l; camFill.color = new Color(1f, .86f, .7f); }
+            prof.TryGet(out indirect);
+            if (indirect != null) indirect.reflectionLightingMultiplier.Override(1.2f);
+
+            // ---------- shadows
+            if (sun && sun.TryGetComponent<HDAdditionalLightData>(out var sd))
+            {
+                sd.SetShadowResolution(2048);
+                sd.useContactShadow.useOverride = true; sd.useContactShadow.@override = true;
+            }
+            if (!prof.TryGet<HDShadowSettings>(out var sh)) sh = prof.Add<HDShadowSettings>(true);
+            sh.maxShadowDistance.Override(900f);
+            sh.cascadeShadowSplitCount.Override(4);
+            sh.cascadeShadowSplit0.Override(.025f);
+            sh.cascadeShadowSplit1.Override(.08f);
+            sh.cascadeShadowSplit2.Override(.25f);
+            sh.cascadeShadowBorder3.Override(.2f);
+
+            var cs = prof.Add<ContactShadows>(true);
+            cs.enable.Override(true); cs.length.Override(.2f); cs.opacity.Override(.85f);
+            cs.maxDistance.Override(60f); cs.fadeDistance.Override(15f); cs.distanceScaleFactor.Override(.6f);
+
+            var ms = prof.Add<MicroShadowing>(true); ms.enable.Override(true); ms.opacity.Override(.75f);
+
+            var ao = prof.Add<ScreenSpaceAmbientOcclusion>(true);
+            ao.intensity.Override(1.3f); ao.radius.Override(1.4f); ao.directLightingStrength.Override(.25f);
+
+            // ---------- reflections
+            var ssr = prof.Add<ScreenSpaceReflection>(true);
+            ssr.enabled.Override(true); ssr.reflectSky.Override(true); ssr.screenFadeDistance.Override(.15f);
+
+            // ---------- grade: warm light, cool shadow (painted film), richer colour, gentle glow
+            if (prof.TryGet<SplitToning>(out var st))
+            {
+                st.shadows.Override(new Color(.36f, .44f, .66f));
+                st.highlights.Override(new Color(1f, .84f, .6f));
+                st.balance.Override(-8f);
+            }
+            var smh = prof.Add<ShadowsMidtonesHighlights>(true);
+            smh.shadows.Override(new Vector4(.9f, .95f, 1.12f, -.02f));
+            smh.midtones.Override(new Vector4(1.02f, 1f, .97f, 0f));
+            smh.highlights.Override(new Vector4(1.05f, 1f, .9f, 0f));
+            if (prof.TryGet<ColorAdjustments>(out var ca)) ca.saturation.Override(20f);
+            if (prof.TryGet<Bloom>(out var bloom))
+            {
+                bloom.intensity.Override(.1f); bloom.threshold.Override(1.6f); bloom.scatter.Override(.6f);
+                bloom.tint.Override(new Color(1f, .9f, .78f));
+            }
+            if (prof.TryGet<Fog>(out var fog)) fog.enabled.Override(false);
+
+            // ---------- painted pass
+            var shader = Shader.Find("Starfall/PaintedFilter");
+            if (shader != null && shader.isSupported)
+            {
+                painted = new Material(shader) { hideFlags = HideFlags.DontSave };
+                var pgo = new GameObject("Passe pintado"); pgo.transform.SetParent(transform, false);
+                passVol = pgo.AddComponent<CustomPassVolume>();
+                passVol.isGlobal = true;
+                passVol.injectionPoint = CustomPassInjectionPoint.AfterPostProcess;
+                var pp = passVol.AddPassOfType<PaintedPass>();
+                pp.name = "Filme pintado";
+                pp.material = painted;
+            }
+            else Debug.LogWarning("[Starfall] Shader Starfall/PaintedFilter em falta: o visual pintado fica desligado.");
+        }
+
+        // inside a planet's air: sky light from above and aerial haze, strongest low down by day
+        void UpdateAir(Camera cam)
+        {
+            var U = Universe.Instance; float air = 0, day = 0, dayAir = 0; Color tint = Color.white; Vector3 up = Vector3.up;
+            if (U && U.Ready && cam && U.Sys != null)
+            {
+                var cp = cam.transform.position;
+                var b = U.Nearest(cp, out float alt);
+                if (b != null && !b.IsStar && b.Planet != null)
+                {
+                    // same "standing in daylight" measure Universe uses for its exposure
+                    if (alt < b.Radius * .3f && U.Star != null)
+                    {
+                        var u0 = (cp - b.Center).normalized; var s0 = (U.Star.Center - cp).normalized;
+                        float d0 = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-.1f, .35f, Vector3.Dot(u0, s0)));
+                        dayAir = d0 * (1 - Mathf.SmoothStep(0, 1, alt / (b.Radius * .3f)));
+                    }
+                    var T = Starfall.Gen.SystemGenerator.Types[b.Planet.Type];
+                    float top = b.Radius * .07f;
+                    if (T.HasAtmo && alt < top)
+                    {
+                        up = (cp - b.Center).normalized;
+                        var sunDir = U.Star != null ? (U.Star.Center - cp).normalized : Vector3.up;
+                        day = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-.12f, .25f, Vector3.Dot(up, sunDir)));
+                        air = 1 - Mathf.SmoothStep(0, 1, Mathf.Clamp01(alt / top));
+                        tint = T.Atmo;
+                    }
+                }
+            }
+            if (indirect != null) indirect.indirectDiffuseLightingMultiplier.value = Mathf.Lerp(1.6f, 1f, dayAir);
+            if (camFill) camFill.intensity = Mathf.Lerp(9000f, 1500f, dayAir);
+            // the shadowless fill becomes the sky light: from overhead (a little off-vertical so shapes read), tinted
+            // with the air by day and a deep moonlit blue at night, so the ground is never pitch black
+            if (fill)
+            {
+                if (air > .001f)
+                {
+                    var side = Vector3.Cross(up, Vector3.right); if (side.sqrMagnitude < .01f) side = Vector3.Cross(up, Vector3.forward);
+                    var skyDir = Quaternion.LookRotation(-up + side.normalized * .45f);
+                    fill.transform.rotation = Quaternion.Slerp(fill.transform.rotation, skyDir, air);
+                    var dayTint = Color.Lerp(tint, new Color(.75f, .82f, 1f), .5f);
+                    var nightTint = new Color(.38f, .45f, .95f);
+                    fill.color = Color.Lerp(fillColor, Color.Lerp(nightTint, dayTint, day), air);
+                    fill.intensity = Mathf.Lerp(fillIntensity, Mathf.Lerp(.9f, 1.1f, day), air);
+                }
+                else { fill.color = fillColor; fill.intensity = fillIntensity; }
+            }
+            // haze (display colour, the pass runs after tone mapping): pale air tint by day, deep violet at night
+            var dayHaze = Color.Lerp(tint, new Color(.95f, .88f, .8f), .55f);
+            var nightHaze = new Color(.09f, .09f, .2f);
+            haze = Color.Lerp(nightHaze, dayHaze, day); haze.a = air * Mathf.Lerp(.55f, .8f, day);
+            hazeDensity = 1f / 2600f;
+        }
+
+        // glowing and see-through things must not cast sun shadows: the sun is aimed from the star at the camera, so
+        // the star sphere (and its corona) shadowed the whole view (planet ground at noon was black), and
+        // transparent shells and rings cast solid shadows
+        void FixCasters()
+        {
+            foreach (var r in transform.parent.GetComponentsInChildren<Renderer>(true))
+            {
+                var m = r.sharedMaterial; if (!m) continue;
+                bool unlit = m.shader && (m.shader.name.Contains("Unlit") || m.shader.name.StartsWith("Starfall/"));
+                if (unlit || m.renderQueue >= 2500) r.shadowCastingMode = ShadowCastingMode.Off;
+            }
+        }
+
+#if UNITY_EDITOR
+        void Start()
+        {
+            // test switch for unattended screenshot runs (AutoTest/look_debug.txt), never in builds
+            var p = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..", "AutoTest", "look_debug.txt"));
+            if (System.IO.File.Exists(p) && System.IO.File.ReadAllText(p).Contains("nopaint")) paintedPass = false;
+        }
+#endif
+
+        void LateUpdate()
+        {
+            var cam = Camera.main;
+            UpdateAir(cam);
+            if (!castersFixed && Universe.Instance && Universe.Instance.Ready) { castersFixed = true; FixCasters(); }
+            if (passVol)
+            {
+                if (passVol.targetCamera != cam) passVol.targetCamera = cam;
+                passVol.enabled = paintedPass;
+            }
+            if (painted)
+            {
+                painted.SetFloat("_Brush", brush); painted.SetFloat("_Radius", brushRadius);
+                painted.SetFloat("_Ink", ink); painted.SetFloat("_InkFar", inkFar); painted.SetFloat("_Grain", grain);
+                painted.SetColor("_Haze", haze); painted.SetFloat("_HazeDensity", hazeDensity);
+            }
+        }
+    }
+}
