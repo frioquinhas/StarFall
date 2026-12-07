@@ -13,6 +13,7 @@ using Starfall.Net;
 using Starfall.UI;
 using Starfall.World;
 using UnityEditor;
+using UnityEditor.Compilation;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -25,6 +26,7 @@ namespace Starfall.EditorTools
         static double nextRefresh, phaseStart, lastFrame;
         static readonly StringBuilder log = new();
         static readonly List<float> frameMs = new();
+        static readonly StringBuilder compileLog = new();
 
         struct Shot { public string Name, Target; public float Yaw, Pitch, Dist; }
 
@@ -32,6 +34,19 @@ namespace Starfall.EditorTools
         {
             Directory.CreateDirectory(Root);
             EditorApplication.update += Tick;
+            // compile errors and warnings from our own assemblies go to AutoTest/compile.txt (the Editor.log is huge)
+            CompilationPipeline.compilationStarted += _ => { lock (compileLog) compileLog.Clear(); };
+            CompilationPipeline.assemblyCompilationFinished += (asm, msgs) =>
+            {
+                lock (compileLog)
+                    foreach (var m in msgs)
+                        if (m.type == CompilerMessageType.Error || (m.type == CompilerMessageType.Warning && m.file != null && m.file.Contains("Starfall")))
+                            compileLog.AppendLine($"{m.type} {m.message}");
+            };
+            CompilationPipeline.compilationFinished += _ =>
+            {
+                try { lock (compileLog) File.WriteAllText(Path.Combine(Root, "compile.txt"), $"time {System.DateTime.Now:yyyy-MM-dd HH:mm:ss}\n{compileLog}"); } catch { }
+            };
             Application.logMessageReceived += (msg, stack, type) =>
             {
                 if (SessionState.GetString("sf_at_id", "") == "") return;
