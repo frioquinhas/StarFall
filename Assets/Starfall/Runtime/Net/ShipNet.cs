@@ -3,6 +3,7 @@
 // Lifeboats are ships too: while docked they hang from a davit of their mother ship and follow it exactly.
 // Cannons are server-authoritative: clients ask to fire, the server simulates the balls and applies hull damage.
 using System.Collections.Generic;
+using Starfall.Flight;
 using Starfall.Gen;
 using Starfall.Ship;
 using Starfall.UI;
@@ -20,6 +21,7 @@ namespace Starfall.Net
     public struct ShipState : INetworkSerializeByMemcpy
     {
         public Vector3 Pos, Vel; public Quaternion Rot; public float Thrust;
+        public byte Drive; public float DriveLevel;   // ShipDrive tier/phase and level, for remote effects
     }
 
     [DefaultExecutionOrder(-20)]
@@ -46,7 +48,9 @@ namespace Starfall.Net
         public Vector3 Velocity => IsOwner ? vel : State.Value.Vel;
         public bool LocalPiloting => IsSpawned && Pilot.Value == NetworkManager.LocalClientId;
         public bool Assist { get; private set; } = true;
-        public bool Cruise { get; private set; }
+        public bool Cruise => Drive.Cruise;
+        /// <summary>Speed tiers and jump drive (Starfall.Flight).</summary>
+        public readonly ShipDrive Drive = new();
         public float Speed => Velocity.magnitude;
         public float ThrustLevel => thrust;
         public bool IsBoat => Spec.Value.Class == (byte)ShipClass.Bote;
@@ -152,7 +156,7 @@ namespace Starfall.Net
         {
             var st = State.Value;
             transform.SetPositionAndRotation(st.Pos, st.Rot);
-            vel = st.Vel; ang = Vector3.zero; stick = Vector2.zero; Cruise = false;
+            vel = st.Vel; ang = Vector3.zero; stick = Vector2.zero; Drive.Reset();
         }
 
         [Rpc(SendTo.Server)]
@@ -218,7 +222,7 @@ namespace Starfall.Net
             {
                 var inp = LocalPiloting ? ReadPilot(dt) : default;
                 Simulate(dt, inp);
-                State.Value = new ShipState { Pos = transform.position, Rot = transform.rotation, Vel = vel, Thrust = thrust };
+                State.Value = new ShipState { Pos = transform.position, Rot = transform.rotation, Vel = vel, Thrust = thrust, Drive = Drive.Packed, DriveLevel = Drive.Level };
             }
             else
             {
@@ -229,6 +233,7 @@ namespace Starfall.Net
                 if ((transform.position - predicted).sqrMagnitude > 400 * 400) transform.position = predicted;
                 transform.rotation = Quaternion.Slerp(transform.rotation, st.Rot, k);
                 thrust = st.Thrust;
+                Drive.ApplyRemote(st.Drive, st.DriveLevel, this);
             }
             AnimateFlames();
         }
@@ -316,7 +321,8 @@ namespace Starfall.Net
             if (GameInput.Down(KeyCode.Z)) FireRpc(CannonMask(-1), Vector3.zero);
             if (GameInput.Down(KeyCode.C)) FireRpc(CannonMask(1), Vector3.zero);
             if (GameInput.Down(KeyCode.X)) { Assist = !Assist; Hud.Toast(Assist ? "Assistência de voo ligada" : "Voo newtoniano puro: a nave mantém a inércia"); }
-            if (GameInput.Down(KeyCode.J)) { Cruise = !Cruise; Hud.Toast(Cruise ? "Cruzeiro solar: velas abertas para longa distância" : "Cruzeiro desligado"); }
+            if (GameInput.Down(KeyCode.J)) Drive.ToggleCruise(transform);
+            if (GameInput.Down(KeyCode.G)) Drive.ToggleJump(transform);
             var look = GameInput.Look;
             stick = Vector2.ClampMagnitude(stick + look * .04f, 1f);
             stick *= Mathf.Exp(-dt * .8f);
@@ -334,32 +340,35 @@ namespace Starfall.Net
         void Simulate(float dt, FlightInput inp)
         {
             var U = Universe.Instance;
-            if (Disabled) Cruise = false;
             float k = Config.ShipUnit;
             float turn = Info.Turn;
             ang = Vector3.Lerp(ang, new Vector3(inp.Pitch * 1.1f * turn, inp.Yaw * .9f * turn, inp.Roll * 1.6f * turn), 1 - Mathf.Exp(-dt * 4));
-            transform.rotation = (transform.rotation * Quaternion.Euler(ang * (Mathf.Rad2Deg * dt))).normalized;
+            if (!Drive.Jumping) transform.rotation = (transform.rotation * Quaternion.Euler(ang * (Mathf.Rad2Deg * dt))).normalized;
 
             Body near = null; float surf = float.MaxValue;
             if (U && U.Ready) near = U.Nearest(transform.position, out surf);
-            if (Cruise && near != null && surf < near.Radius * .6f + 1500) { Cruise = false; Hud.Toast("Cruzeiro interrompido: perto de " + near.Name); }
 
-            float acc = Cruise ? 6000 : inp.Boost ? Info.Accel * 2.9f * k : Info.Accel * k;
-            float cap = Cruise ? 60000 : inp.Boost ? Info.Accel * 19 * k : Info.Accel * 4.8f * k;
-            float wantThrust = (inp.Move.z < 0 ? 1 : inp.Move.z > 0 ? -.5f : 0) * (inp.Boost || Cruise ? 1 : .6f);
+            var d = Drive.Step(dt, new DriveInput { Boost = inp.Boost, Forward = inp.Move.z < 0, Disabled = Disabled }, transform, ref vel,
+                new ShipClassInfoView { Accel = Info.Accel, Turn = Info.Turn }, near, surf, this);
+            float acc = d.Accel, cap = d.Cap;
+            bool hot = inp.Boost || Drive.Cruise || Drive.Jumping;
+            float wantThrust = Drive.Jumping ? 1 : (inp.Move.z < 0 || d.ForceForward ? 1 : inp.Move.z > 0 ? -.5f : 0) * (hot ? 1 : .6f);
             thrust += (wantThrust - thrust) * Mathf.Min(1, dt * 5);
-            var move = Cruise ? new Vector3(0, 0, -1) : inp.Move;
-            vel += transform.rotation * (move * acc) * dt;
-            if (U && U.Ready) vel += U.Gravity(transform.position) * (.5f * dt);
-            if (!Disabled && (Assist || !LocalPiloting))
+            if (!d.Handled)
             {
-                var local = Quaternion.Inverse(transform.rotation) * vel;
-                float brake = acc * 1.2f * dt;
-                if (move.x == 0) local.x -= Mathf.Sign(local.x) * Mathf.Min(Mathf.Abs(local.x), brake);
-                if (move.y == 0) local.y -= Mathf.Sign(local.y) * Mathf.Min(Mathf.Abs(local.y), brake);
-                if (move.z == 0) local.z -= Mathf.Sign(local.z) * Mathf.Min(Mathf.Abs(local.z), brake);
-                vel = transform.rotation * local;
-                float sp = vel.magnitude; if (sp > cap) vel *= 1 - Mathf.Min(1, dt * 2) * (1 - cap / sp);
+                var move = d.ForceForward ? new Vector3(0, 0, -1) : inp.Move;
+                vel += transform.rotation * (move * acc) * dt;
+                if (U && U.Ready) vel += U.Gravity(transform.position) * (.5f * dt);
+                if (!Disabled && (Assist || !LocalPiloting))
+                {
+                    var local = Quaternion.Inverse(transform.rotation) * vel;
+                    float brake = acc * 1.2f * dt;
+                    if (move.x == 0) local.x -= Mathf.Sign(local.x) * Mathf.Min(Mathf.Abs(local.x), brake);
+                    if (move.y == 0) local.y -= Mathf.Sign(local.y) * Mathf.Min(Mathf.Abs(local.y), brake);
+                    if (move.z == 0) local.z -= Mathf.Sign(local.z) * Mathf.Min(Mathf.Abs(local.z), brake);
+                    vel = transform.rotation * local;
+                    float sp = vel.magnitude; if (sp > cap) vel *= 1 - Mathf.Min(1, dt * 2) * (1 - cap / sp);
+                }
             }
             var pos = transform.position + vel * dt;
             // stay above surfaces; slow touches become landings
@@ -384,7 +393,8 @@ namespace Starfall.Net
         void AnimateFlames()
         {
             if (Model == null || Model.Flames.Count == 0) return;
-            float th = Disabled || Docked ? 0.001f : Mathf.Max(0, thrust) * (Cruise ? 2.2f : 1.6f) + .2f + Mathf.Sin(Time.time * 40) * .03f;
+            float th = Disabled || Docked ? 0.001f : Drive.Phase == JumpPhase.Travel ? 4.5f + Mathf.Sin(Time.time * 60) * .2f
+                : Mathf.Max(0, thrust) * (Cruise ? 2.2f : 1.6f) + .2f + Drive.Spool * 1.4f + Mathf.Sin(Time.time * 40) * .03f;
             foreach (var f in Model.Flames) f.localScale = new Vector3(1, 1, th);
         }
 
