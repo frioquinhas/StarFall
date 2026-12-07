@@ -28,7 +28,7 @@ namespace Starfall.World
         public float Progress { get; private set; }
         public string Status { get; private set; } = "";
 
-        Transform root; Light sun, fill; Volume volume; Cubemap sky;
+        Transform root; Light sun, fill, camFill; Volume volume; Cubemap sky;
         readonly List<(Material mat, Transform planet)> atmospheres = new();
         readonly List<(Transform t, float size)> billboards = new();
         Mesh rockMesh; Material rockMat; readonly List<Matrix4x4[]> rockBatches = new();
@@ -222,7 +222,13 @@ namespace Starfall.World
             var fgo = new GameObject("Luz de preenchimento"); fgo.transform.SetParent(root, false);
             fill = fgo.AddComponent<Light>(); fill.type = LightType.Directional;
             if (!fgo.TryGetComponent<HDAdditionalLightData>(out var fd)) fd = fgo.AddComponent<HDAdditionalLightData>(); fd.affectsVolumetric = false;
-            fill.color = new Color(.62f, .5f, .78f); fill.intensity = 1.1f; fill.shadows = LightShadows.None;
+            fill.color = new Color(.62f, .5f, .78f); fill.intensity = .5f; fill.shadows = LightShadows.None;
+            // and a soft warm light that travels with the camera (a film "eye light"): ships and decks near the
+            // viewer never go black, while planets kilometres away keep a hard day/night terminator
+            var cgo = new GameObject("Luz da câmara"); cgo.transform.SetParent(root, false);
+            camFill = cgo.AddComponent<Light>(); camFill.type = LightType.Point;
+            if (!cgo.TryGetComponent<HDAdditionalLightData>(out var cd)) cd = cgo.AddComponent<HDAdditionalLightData>(); cd.affectsVolumetric = false;
+            camFill.color = new Color(1f, .82f, .62f); camFill.intensity = 45000f; camFill.range = 450f; camFill.shadows = LightShadows.None;
 
             var vgo = new GameObject("Volume pintado"); vgo.transform.SetParent(root, false);
             volume = vgo.AddComponent<Volume>(); volume.isGlobal = true; volume.priority = 50;
@@ -259,6 +265,7 @@ namespace Starfall.World
             var sunDir = fromStar.sqrMagnitude > 1 ? fromStar.normalized : Vector3.forward;
             if (sun) sun.transform.rotation = Quaternion.LookRotation(sunDir);
             if (fill) fill.transform.rotation = Quaternion.LookRotation(-sunDir + Vector3.down * .35f);
+            if (camFill) camFill.transform.position = cp + sunDir * 25f + cam.transform.up * 12f;
             foreach (var (mat, planet) in atmospheres) mat.SetVector("_SunDir", -(planet.position - sc).normalized);
             foreach (var (t, size) in billboards) { t.rotation = Quaternion.LookRotation(t.position - cp); t.localScale = Vector3.one * size; }
             var rp = new RenderParams(rockMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true, worldBounds = new Bounds(sc, Vector3.one * 1e8f) };
