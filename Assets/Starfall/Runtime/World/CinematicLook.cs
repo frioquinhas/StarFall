@@ -25,6 +25,7 @@ namespace Starfall.World
         IndirectLightingController indirect;
         bool castersFixed;
         Color haze; float hazeDensity;
+        Fog dayFog; WhiteBalance dayWb;
 
         // tuning (kept as fields so they are easy to tweak from the inspector while playing)
         [Range(0, 1)] public float brush = .55f;
@@ -100,7 +101,20 @@ namespace Starfall.World
                 bloom.intensity.Override(.1f); bloom.threshold.Override(1.6f); bloom.scatter.Override(.6f);
                 bloom.tint.Override(new Color(1f, .9f, .78f));
             }
-            if (prof.TryGet<Fog>(out var fog)) fog.enabled.Override(false);
+            // daytime air: volumetric fog only for sun shafts in forests and valleys. Uniform density (height range
+            // far beyond any planet, so the flat-world "up" never matters), constant colour (the HDRI ambient is black
+            // space and would paint the fog black), faded by mean free path (never by weight: see HDRP gotchas)
+            if (!prof.TryGet<Fog>(out dayFog)) dayFog = prof.Add<Fog>(true);
+            dayFog.enabled.Override(false);
+            dayFog.colorMode.Override(FogColorMode.ConstantColor);
+            dayFog.baseHeight.Override(-1e7f); dayFog.maximumHeight.Override(1e7f);
+            dayFog.meanFreePath.Override(1e6f); dayFog.maxFogDistance.Override(2500f);
+            dayFog.enableVolumetricFog.Override(true);
+            dayFog.albedo.Override(new Color(1f, .9f, .74f));
+            dayFog.anisotropy.Override(.6f);
+            dayFog.depthExtent.Override(220f);
+            dayWb = prof.Add<WhiteBalance>(true); dayWb.temperature.Override(0f); dayWb.tint.Override(0f);
+            if (sun && sun.TryGetComponent<HDAdditionalLightData>(out var sd0)) { sd0.affectsVolumetric = true; sd0.volumetricDimmer = 1f; }
 
             // ---------- painted pass
             var shader = Shader.Find("Starfall/PaintedFilter");
@@ -173,6 +187,16 @@ namespace Starfall.World
             var nightHaze = new Color(.09f, .09f, .2f);
             haze = Color.Lerp(nightHaze, dayHaze, day); haze.a = air * Mathf.Lerp(.55f, .8f, day);
             hazeDensity = 1f / 2600f;
+            // sun shafts and a warmer, greener grade only by day inside the air
+            float shafts = air * day;
+            if (dayFog != null)
+            {
+                dayFog.enabled.value = shafts > .02f;
+                dayFog.meanFreePath.value = Mathf.Lerp(20000f, 1800f, shafts);
+                var fc = Color.Lerp(tint, new Color(.86f, .9f, .98f), .5f) * .9f;
+                dayFog.color.value = fc;
+            }
+            if (dayWb != null) { dayWb.temperature.value = 7f * shafts; dayWb.tint.value = -4f * shafts; }
         }
 
         // glowing and see-through things must not cast sun shadows: the sun is aimed from the star at the camera, so
