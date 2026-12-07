@@ -28,7 +28,7 @@ namespace Starfall.World
         public float Progress { get; private set; }
         public string Status { get; private set; } = "";
 
-        Transform root; Light sun; Volume volume; Cubemap sky;
+        Transform root; Light sun, fill; Volume volume; Cubemap sky;
         readonly List<(Material mat, Transform planet)> atmospheres = new();
         readonly List<(Transform t, float size)> billboards = new();
         Mesh rockMesh; Material rockMat; readonly List<Matrix4x4[]> rockBatches = new();
@@ -217,6 +217,12 @@ namespace Starfall.World
             sun.color = Color.Lerp(Sys.Star.Color, Color.white, .35f);
             sun.intensity = 4f; // lux, with the fixed exposure below
             sun.shadows = LightShadows.Soft;
+            // painted-film fill: a soft shadowless bounce from the nebulae opposite the star, so the shadow side of
+            // hulls and the port reads as warm violet-amber instead of black
+            var fgo = new GameObject("Luz de preenchimento"); fgo.transform.SetParent(root, false);
+            fill = fgo.AddComponent<Light>(); fill.type = LightType.Directional;
+            if (!fgo.TryGetComponent<HDAdditionalLightData>(out var fd)) fd = fgo.AddComponent<HDAdditionalLightData>(); fd.affectsVolumetric = false;
+            fill.color = new Color(.62f, .5f, .78f); fill.intensity = 1.1f; fill.shadows = LightShadows.None;
 
             var vgo = new GameObject("Volume pintado"); vgo.transform.SetParent(root, false);
             volume = vgo.AddComponent<Volume>(); volume.isGlobal = true; volume.priority = 50;
@@ -225,12 +231,13 @@ namespace Starfall.World
             var hd = prof.Add<HDRISky>(true); hd.hdriSky.Override(sky); hd.exposure.Override(0f); hd.multiplier.Override(1f);
             var ex = prof.Add<Exposure>(true); ex.mode.Override(ExposureMode.Fixed); ex.fixedExposure.Override(0f);
             var fog = prof.Add<Fog>(true); fog.enabled.Override(false);
+            var il = prof.Add<IndirectLightingController>(true); il.indirectDiffuseLightingMultiplier.Override(3f); il.reflectionLightingMultiplier.Override(1.6f);
             var shadows = prof.Add<HDShadowSettings>(true); shadows.maxShadowDistance.Override(600f);
             // painterly grade: warm golden highlights, violet shadows, soft glow
             var bloom = prof.Add<Bloom>(true); bloom.intensity.Override(.06f); bloom.scatter.Override(.45f); bloom.threshold.Override(3f);
             var tm = prof.Add<Tonemapping>(true); tm.mode.Override(TonemappingMode.ACES);
-            var ca = prof.Add<ColorAdjustments>(true); ca.saturation.Override(14f); ca.contrast.Override(6f); ca.postExposure.Override(-.4f);
-            var st = prof.Add<SplitToning>(true); st.shadows.Override(new Color(.46f, .32f, .72f)); st.highlights.Override(new Color(1f, .8f, .5f)); st.balance.Override(-15f);
+            var ca = prof.Add<ColorAdjustments>(true); ca.saturation.Override(14f); ca.contrast.Override(6f); ca.postExposure.Override(-.15f);
+            var st = prof.Add<SplitToning>(true); st.shadows.Override(new Color(.38f, .4f, .62f)); st.highlights.Override(new Color(1f, .78f, .46f)); st.balance.Override(10f);
             var vg = prof.Add<Vignette>(true); vg.intensity.Override(.28f); vg.smoothness.Override(.5f);
         }
 
@@ -249,7 +256,9 @@ namespace Starfall.World
             // point the sun from the star toward whoever is looking (the star moves with the floating origin)
             var sc = Star != null ? Star.Center : Vector3.zero;
             var fromStar = cp - sc;
-            if (sun) sun.transform.rotation = Quaternion.LookRotation(fromStar.sqrMagnitude > 1 ? fromStar.normalized : Vector3.forward);
+            var sunDir = fromStar.sqrMagnitude > 1 ? fromStar.normalized : Vector3.forward;
+            if (sun) sun.transform.rotation = Quaternion.LookRotation(sunDir);
+            if (fill) fill.transform.rotation = Quaternion.LookRotation(-sunDir + Vector3.down * .35f);
             foreach (var (mat, planet) in atmospheres) mat.SetVector("_SunDir", -(planet.position - sc).normalized);
             foreach (var (t, size) in billboards) { t.rotation = Quaternion.LookRotation(t.position - cp); t.localScale = Vector3.one * size; }
             var rp = new RenderParams(rockMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true, worldBounds = new Bounds(sc, Vector3.one * 1e8f) };
