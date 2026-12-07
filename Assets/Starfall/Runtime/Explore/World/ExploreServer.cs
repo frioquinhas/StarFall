@@ -45,7 +45,7 @@ namespace Starfall.Explore
         readonly List<ulong> remove = new();
         float activateTimer, snapTimer;
 
-        sealed class Bolt { public Transform Frame; public Vector3 Pos, Vel; public float Dmg, Splash, Life, Grav; public ulong Owner; public Body Body; public bool Npc; public string Cause; }
+        sealed class Bolt { public Transform Frame; public Vector3 Pos, Vel; public float Dmg, Splash, Life, Grav, Age; public ulong Owner; public Body Body; public bool Npc; public string Cause; }
         readonly List<Bolt> bolts = new();
 
         static float Now => Time.time;
@@ -174,7 +174,7 @@ namespace Starfall.Explore
                 var to = b.Frame ? b.Frame.TransformPoint(b.Pos) : b.Pos;
                 bool done = b.Life <= 0;
                 if (done && b.Grav > 0) Splash(b, to);   // fuse ran out
-                else if (!done && HitScan(b, from, to, out var at)) { if (b.Splash > 0) Splash(b, at); done = true; }
+                else if (!done && (b.Grav <= 0 || (b.Age += dt) > .2f) && HitScan(b, from, to, out var at)) { if (b.Splash > 0) Splash(b, at); done = true; }   // grenades arm after 0.2 s
                 if (done) bolts.RemoveAt(i);
             }
         }
@@ -227,7 +227,7 @@ namespace Starfall.Explore
             {
                 if (p.Mode == PirateMode.Helm) continue;
                 float d = Vector3.Distance(p.transform.position + p.transform.up, at);
-                if (d < b.Splash) HurtPirate(p, b.Dmg * Mathf.Lerp(.8f, .25f, d / b.Splash) * (p.OwnerClientId == b.Owner ? .4f : 1f), b.Cause ?? "Apanhado pela explosão de um trovão de mão", b.Npc ? ulong.MaxValue : b.Owner);
+                if (d < b.Splash) HurtPirate(p, b.Dmg * Mathf.Lerp(.8f, .25f, d / b.Splash) * (p.OwnerClientId == b.Owner ? .3f : 1f), b.Cause ?? "Apanhado pela explosão de um trovão de mão", b.Npc ? ulong.MaxValue : b.Owner);
             }
         }
 

@@ -103,14 +103,15 @@ namespace Starfall.Explore
                 var to = b.Frame ? b.Frame.TransformPoint(b.Pos) : b.Pos;
                 bool hit = b.Orb && b.Life <= 0;   // grenades burst when the fuse runs out
                 var at = to; var nrm = b.Orb && b.Frame ? b.Frame.TransformDirection(b.Pos.normalized) : -(to - from).normalized;
-                if (b.Body != null)
+                bool armed = !b.Orb || ExploreServer.GrenadeFuse - b.Life > .2f;
+                if (b.Body != null && armed)
                 {
                     var lt = b.Body.T.InverseTransformPoint(to);
                     if (hit) { }
                     else if (lt.magnitude < SurfaceQuery.At(b.Body, lt)) { hit = true; nrm = b.Body.T.TransformDirection(lt.normalized); at = b.Body.T.TransformPoint(SurfaceQuery.Ground(b.Body, lt)); }
                     else if (ExploreCollision.Raycast(b.Body, from, to, out var hp)) { hit = true; at = hp; }
                 }
-                if (!hit && W != null && W.VisualHit(from, to, out var vh)) { hit = true; at = vh; }
+                if (!hit && armed && W != null && W.VisualHit(from, to, out var vh)) { hit = true; at = vh; }
                 if (hit || b.Life <= 0)
                 {
                     if (hit)
