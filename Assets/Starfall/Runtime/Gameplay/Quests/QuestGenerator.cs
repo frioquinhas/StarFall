@@ -54,6 +54,7 @@ namespace Starfall.Gameplay.Quests
             {
                 var t = tensions[i];
                 if (t.Subject == playerId && t.Kind != TensionKind.Rivalry) continue; // nobody hires you against yourself
+                if (t.ForPlayer != null && t.ForPlayer != playerId) continue;     // someone else's grudge
                 if (ctx.Find(t.LocationId) == null) continue;
                 var pat = ChoosePattern(t, epoch, i);
                 if (IsLegendaryDone(t, pat)) continue;

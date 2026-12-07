@@ -42,6 +42,7 @@ namespace Starfall.Gameplay.Quests
         public string Subject;       // free text key: a ship id, an NPC id, a good
         public float Weight = 1f;    // how pressing it is
         public string SourceFactId;  // the world fact it came from, if any
+        public string ForPlayer;     // personal tension: only offered to this player
     }
 
     public enum Pattern : byte

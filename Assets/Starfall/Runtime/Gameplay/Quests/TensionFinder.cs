@@ -73,6 +73,14 @@ namespace Starfall.Gameplay.Quests
                             list.Add(new Tension { Kind = TensionKind.Prisoner, Party = defender, Opponent = attacker, LocationId = f.Subject, Weight = 1.2f * fresh, SourceFactId = f.Id });
                         break;
                     }
+                    case Rivals.RivalFacts.RaidedPlayer:
+                    {
+                        // the captain who robbed you: a personal score to settle at their hideout
+                        var parts = (f.Data ?? "").Split('|');
+                        string hideout = parts.Length > 1 && ctx.Find(parts[1]) != null ? parts[1] : Pick(ctx, parts[0]);
+                        list.Add(new Tension { Kind = TensionKind.Rivalry, Party = Faction.Irmandade, Opponent = Faction.Irmandade, LocationId = hideout, Subject = parts[0], ForPlayer = f.Subject, Weight = 3f * fresh, SourceFactId = f.Id });
+                        break;
+                    }
                     case Galaxy.SimFacts.MonsterAttack:
                         list.Add(new Tension { Kind = TensionKind.MonsterThreat, Party = Faction.Livre, Opponent = Faction.Livre, LocationId = f.Subject, Weight = 2.2f * fresh, SourceFactId = f.Id });
                         break;
