@@ -110,12 +110,12 @@ Shader "Starfall/Ocean"
             PositionInputs pin = GetPositionInput(i.positionCS.xy, _ScreenSize.zw, depth, UNITY_MATRIX_I_VP, UNITY_MATRIX_V);
             under = max(0.0, (length(pin.positionWS) - dist) * max(dot(v, up), 0.05));   // vertical depth
         }
-        float shore = 1.0 - saturate(under / 4.0);           // shallows: the last few metres of water toward the beach
-        float spec = pow(saturate(dot(r, sun)), 600.0) * 60.0 + pow(saturate(dot(r, sun)), 40.0) * 0.6;
+        float shore = pow(1.0 - saturate(under / 3.0), 2.0);           // shallows: the last few metres of water toward the beach
+        float spec = pow(saturate(dot(r, sun)), 600.0) * 60.0 + pow(saturate(dot(r, sun)), 30.0) * 1.2;
         float3 sunLight = _SunCol.rgb * saturate(dot(up, sun));
 
-        float3 body = _Deep.rgb * (sunLight * 0.45 + _Sky.rgb * 0.6);
-        body = lerp(body, _Shallow.rgb * (sunLight * 0.35 + _Sky.rgb * 0.4), shore * 0.8);   // turquoise shallows
+        float3 body = _Deep.rgb * (sunLight * 0.35 + _Sky.rgb * 0.4);
+        body = lerp(body, _Shallow.rgb * (sunLight * 0.16 + _Sky.rgb * 0.25), shore * 0.85);   // turquoise shallows
         float through = saturate(i.crest * 1.2 + 0.2) * pow(saturate(dot(-v, sun) * 0.5 + 0.5), 2.0);
         body += _Shallow.rgb * through * sunLight * 0.12;                        // light through the wave tops
 
@@ -127,7 +127,7 @@ Shader "Starfall/Ocean"
         col = lerp(col, (sunLight * 0.3 + _Sky.rgb * 0.5) * 0.9, foam * 0.85);
 
         float edge = 1.0 - smoothstep(_Fade * 0.7, _Fade, i.patchR);          // melt into the painted sea far away
-        float a = lerp(0.9, 1.0, fres) * edge * lerp(1.0, 0.55, shore * (1.0 - foam));   // see the sand through shallow water
+        float a = lerp(0.9, 1.0, fres) * edge * lerp(1.0, 0.72, shore * (1.0 - foam));   // see the sand through shallow water
         return float4(col, a);
     }
     ENDHLSL

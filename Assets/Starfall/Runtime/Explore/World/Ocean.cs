@@ -88,7 +88,7 @@ namespace Starfall.Explore
             {
                 PlanetType.Exotico => (new Color(.08f, .04f, .14f), new Color(.35f, .15f, .45f)),
                 PlanetType.Desertico => (new Color(.02f, .12f, .14f), new Color(.1f, .45f, .4f)),
-                _ => (new Color(.03f, .15f, .23f), new Color(.08f, .48f, .48f)),
+                _ => (new Color(.012f, .06f, .14f), new Color(.06f, .5f, .52f)),
             };
             mat.SetColor("_Deep", deep); mat.SetColor("_Shallow", crest);
             mat.SetColor("_Sky", air * 1.2f);
