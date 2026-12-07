@@ -53,6 +53,9 @@ namespace Starfall.World
         /// <summary>True where the ground is open sea (flat water at the planet radius): no trees, ruins or loot there.</summary>
         public static bool IsSea(Body b, Vector3 dir) => Has(b) && Height(b, dir) <= b.Radius + .01f;
 
+        /// <summary>What a walker or a hull rests on: the ground, or the water surface (the radius) over the sea.</summary>
+        public static float FloorUnder(Body b, Vector3 world, float draught = 0) => Mathf.Max(GroundUnder(b, world), b.Radius - draught);
+
         /// <summary>Ground distance under a world position (from the planet centre).</summary>
         /// <summary>Ground under a world position as drawn: on the client the terrain LOD mesh (a coarse chunk can sit tens of
         /// metres above a valley floor until it refines, and walkers/ships/cameras must follow what is on screen);
@@ -68,6 +71,9 @@ namespace Starfall.World
         {
             float h = g.N.Fbm(d.x * 1.8f, d.y * 1.8f, d.z * 1.8f, 7) * .9f + .5f;
             h += Mathf.Abs(g.N2.Fbm(d.x * 5, d.y * 5, d.z * 5, 4)) * .15f - .07f;
+            // under the sea: a real seabed that shelves from the shoreline down to 60 m, so the water shader gets depth
+            // for shallow colour and shore foam (IsSea stays true: anything at or below the radius is sea)
+            if (h < g.Sea) return g.R - Mathf.Min(60f, (g.Sea - h) * 400f);
             float land = Mathf.Max(0, h - g.Sea) / Mathf.Max(.05f, 1 - g.Sea);
             float shore = Mathf.Clamp01(land * 12f);
             float hills = Mathf.Pow(land, 1.3f) * g.Relief;

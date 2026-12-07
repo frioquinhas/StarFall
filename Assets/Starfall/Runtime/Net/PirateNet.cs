@@ -266,7 +266,7 @@ namespace Starfall.Net
             var g = U.Gravity(pos);
             // height above the real terrain (hills rise hundreds of metres above the planet radius)
             float groundAlt = surf;
-            if (body != null && !body.IsStar && surf < 2000f) groundAlt = (pos - body.Center).magnitude - Starfall.World.PlanetTerrain.GroundUnder(body, pos);
+            if (body != null && !body.IsStar && surf < 2000f) groundAlt = (pos - body.Center).magnitude - Starfall.World.PlanetTerrain.FloorUnder(body, pos, 1.3f);
             float upVel = body != null ? Vector3.Dot(vel, (pos - body.Center).normalized) : 0;
             // stay walking down slopes (snap within a stride) unless we just jumped
             bool nearGround = body != null && !body.IsStar && (groundAlt < 0.05f || (grounded && groundAlt < 1.2f && upVel < 1f));
@@ -313,7 +313,7 @@ namespace Starfall.Net
             if (body != null && !body.IsStar && !onPort)
             {
                 var d = pos - body.Center; float dist = d.magnitude;
-                float ground = Starfall.World.PlanetTerrain.GroundUnder(body, pos); if (dist < ground) { pos = body.Center + d / dist * ground; float vn = Vector3.Dot(vel, d / dist); if (vn < 0) vel -= d / dist * vn; }
+                float ground = Starfall.World.PlanetTerrain.FloorUnder(body, pos, 1.3f); if (dist < ground) { pos = body.Center + d / dist * ground; float vn = Vector3.Dot(vel, d / dist); if (vn < 0) vel -= d / dist * vn; }
                 pos = Starfall.Explore.ExploreCollision.Resolve(body, pos, ref vel);   // ruins, wrecks and rocks on planets are solid
             }
             if (body != null && body.IsStar && surf < body.Radius * .3f) Hud.Toast("O calor da estrela está a queimar o teu casaco!");
