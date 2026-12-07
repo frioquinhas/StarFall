@@ -178,7 +178,38 @@ namespace Starfall.Net
                 Hud.Toast("Saltaste borda fora! Usa o jetpack (Espaço / Ctrl) para chegar a outro navio ou voltar.");
                 return;
             }
+            if (sm.Art) ResolveDeckObstacles();
             if (GameInput.Interact && !TryHelm()) TryCannon();
+        }
+
+        // masts, cabins, cannons and crates are solid: push the walker's capsule out sideways (floors and ceilings ignored)
+        static CapsuleCollider probe; static readonly Collider[] hits = new Collider[24];
+        void ResolveDeckObstacles()
+        {
+            if (!probe)
+            {
+                var pg = new GameObject("Sonda do pirata") { hideFlags = HideFlags.HideAndDontSave };
+                probe = pg.AddComponent<CapsuleCollider>(); probe.isTrigger = true; probe.radius = .32f; probe.height = 1.5f; probe.direction = 1;
+                pg.transform.position = new Vector3(0, -1e6f, 0);
+            }
+            var st = ship.transform; var rot = st.rotation;
+            for (int it = 0; it < 3; it++)
+            {
+                var centre = st.TransformPoint(pos + Vector3.up * 1.0f);
+                var up = st.up;
+                int n = Physics.OverlapCapsuleNonAlloc(centre - up * .43f, centre + up * .43f, probe.radius, hits, ~0, QueryTriggerInteraction.Ignore);
+                bool moved = false;
+                for (int i = 0; i < n; i++)
+                {
+                    var c = hits[i]; if (!c || c == probe || !c.transform.IsChildOf(st)) continue;
+                    if (!Physics.ComputePenetration(probe, centre, rot, c, c.transform.position, c.transform.rotation, out var dir, out float dist)) continue;
+                    var ld = Quaternion.Inverse(rot) * dir; ld.y = 0;
+                    if (ld.sqrMagnitude < .09f || dist > 1.2f) continue;   // floor/ceiling, or deep inside a big mesh: leave it to the deck clamp
+                    ld.Normalize(); pos += ld * dist; moved = true;
+                    var hv = new Vector3(vel.x, 0, vel.z); float vn = Vector3.Dot(hv, ld); if (vn < 0) vel -= ld * vn;
+                }
+                if (!moved) break;
+            }
         }
 
         // ---- deck guns ----
@@ -230,7 +261,12 @@ namespace Starfall.Net
             var rig = CameraRig.Instance;
             var body = U.Nearest(pos, out float surf);
             var g = U.Gravity(pos);
-            bool nearGround = body != null && !body.IsStar && surf < 0.05f;
+            // height above the real terrain (hills rise hundreds of metres above the planet radius)
+            float groundAlt = surf;
+            if (body != null && !body.IsStar && surf < 2000f) groundAlt = (pos - body.Center).magnitude - Starfall.World.PlanetTerrain.GroundUnder(body, pos);
+            float upVel = body != null ? Vector3.Dot(vel, (pos - body.Center).normalized) : 0;
+            // stay walking down slopes (snap within a stride) unless we just jumped
+            bool nearGround = body != null && !body.IsStar && (groundAlt < 0.05f || (grounded && groundAlt < 1.2f && upVel < 1f));
             var up = body != null && surf < body.Radius * .5f ? (pos - body.Center).normalized : spaceFrame * Vector3.up;
             // the floating port has its own gentle gravity over its plaza and dock arms
             var port = U.Port; float portTop = 0;
@@ -252,6 +288,7 @@ namespace Starfall.Net
                 tangential = Vector3.Lerp(tangential, want * speed, 1 - Mathf.Exp(-dt * 10));
                 vel = tangential;
                 if (GameInput.Jump) vel += up * 6f;
+                else if (!onPort && groundAlt > 0.01f) pos -= up * groundAlt;   // follow the ground down slopes
                 if (want.sqrMagnitude > .01f) facing = Quaternion.Slerp(facing, Quaternion.LookRotation(want, up), dt * 12);
                 else facing = Quaternion.LookRotation(Vector3.ProjectOnPlane(facing * Vector3.forward, up).normalized, up);
             }

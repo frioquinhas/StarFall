@@ -193,6 +193,7 @@ namespace Starfall.Ship
             Starfall.Art.ShipArt art = null;
             try { art = Starfall.Art.ArtLibrary.Ship(cls, faction, sm.Root.transform, s); } catch (System.Exception e) { Debug.LogException(e); }
             sm.Art = art;
+            if (art != null) { try { AddDeckColliders(art.gameObject); } catch (System.Exception e) { Debug.LogException(e); } }
             bool full = art == null;
             bool blenderHull = !full || AttachHull(sm, model, new Dictionary<string, Material>
             {
@@ -440,6 +441,30 @@ namespace Starfall.Ship
         static bool HasCastle(ShipModel sm) => SystemGenerator.Classes[sm.Class].Masts > 1 && sm.Class != ShipClass.Bote;
 
         /// <summary>Walkable deck height. feetY (ship-local metres) lets the castle act as a wall for someone on the main deck.</summary>
+        // Solid masts, cabins, castles, cannons, crates and rails for whoever walks the deck: mesh colliders from the art
+        // ship's solid sub-meshes (no ropes, sails, glass or lanterns, which you walk past). Queried by PirateNet only.
+        static readonly string[] softSlots = { "Rope", "SolarSail", "Cloth", "FinSail", "Glass", "Lantern", "EngineCore" };
+        static void AddDeckColliders(GameObject art)
+        {
+            foreach (var mf in art.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var mesh = mf.sharedMesh; var mr = mf.GetComponent<MeshRenderer>();
+                if (!mesh || !mr || !mesh.isReadable || mf.name.Contains("LOD1")) continue;
+                var mats = mr.sharedMaterials; var tris = new List<int>();
+                for (int sub = 0; sub < mesh.subMeshCount; sub++)
+                {
+                    string n = sub < mats.Length && mats[sub] ? mats[sub].name : "";
+                    bool soft = false; foreach (var k in softSlots) if (n.Contains(k)) { soft = true; break; }
+                    if (!soft) tris.AddRange(mesh.GetTriangles(sub));
+                }
+                if (tris.Count == 0) continue;
+                var cm = new Mesh { name = mesh.name + " (colisão)", indexFormat = mesh.vertexCount > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16 };
+                cm.SetVertices(mesh.vertices); cm.SetTriangles(tris, 0);
+                mf.gameObject.AddComponent<MeshCollider>().sharedMesh = cm;
+            }
+            if (!art.GetComponent<Rigidbody>()) { var rb = art.AddComponent<Rigidbody>(); rb.isKinematic = true; rb.useGravity = false; }   // moving colliders stay cheap
+        }
+
         public static bool DeckHeight(ShipModel sm, Vector3 local, out float height, out Vector3 clamped, float feetY = float.MaxValue)
         {
             float s = sm.Scale; var p = local / s;

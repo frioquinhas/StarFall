@@ -128,6 +128,7 @@ namespace Starfall.Gen
                     Phase = pr.Range(0, Mathf.PI * 2), Incl = pr.Range(-.05f, .05f), Tilt = pr.Range(-.4f, .4f), Spin = pr.Range(.01f, .04f),
                     Hue = pr.Range(-1, 1),
                 };
+                p.Radius = radius *= Config.PlanetScale;   // after gravity: big worlds, walkable gravity
                 p.Rings = type == PlanetType.Gasoso ? pr.Chance(.7f) : pr.Chance(.1f);
                 p.Moons = type == PlanetType.Gasoso ? pr.Int(1, 3) : pr.Int(0, 1);
                 p.Lore = pr.Pick(Lore[type]);

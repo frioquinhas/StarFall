@@ -133,7 +133,11 @@ namespace Starfall.World
         const int Res = 32;               // quads per chunk side
         const float SplitK = 2.4f;        // split while camera distance < SplitK * chunk size
         const float MinChunk = 28f;       // metres: smallest chunk edge
-        const int BuildsPerFrame = 10;
+        const int BuildsPerFrame = 6;     // new worker jobs started per frame
+        const int FinishPerFrame = 3;     // finished chunks turned into meshes/textures per frame (main-thread cost)
+        static readonly int MaxInFlight = Mathf.Clamp(System.Environment.ProcessorCount - 2, 2, 8);
+        static int inFlight;              // worker jobs running for all planets: never flood the thread pool
+        int finished; readonly int[] faceOrder = new int[6];
 
         static readonly List<PlanetLod> all = new();
         public static void ClearAll() { foreach (var l in all) if (l) Destroy(l.gameObject); all.Clear(); }
@@ -269,12 +273,13 @@ namespace Starfall.World
                 return;
             }
             if (!holder.gameObject.activeSelf) holder.gameObject.SetActive(true);
-            pending = 0;
-            for (int f = 0; f < 6; f++)
-            {
-                roots[f] ??= Make(f, Vector2.zero, 1f, 0);
-                Visit(roots[f], camLocal);
-            }
+            pending = 0; finished = 0;
+            // nearest face first, so the ground under the camera gets the worker jobs before the far side
+            for (int f = 0; f < 6; f++) roots[f] ??= Make(f, Vector2.zero, 1f, 0);
+            var cdir = camLocal.normalized;
+            for (int f = 0; f < 6; f++) faceOrder[f] = f;
+            System.Array.Sort(faceOrder, (a, b) => Vector3.Dot(faceN[b], cdir).CompareTo(Vector3.Dot(faceN[a], cdir)));
+            foreach (int f in faceOrder) Visit(roots[f], camLocal);
             bool allRoots = true; for (int f = 0; f < 6; f++) allRoots &= roots[f].Ready || Covered(roots[f]);
             if (baseSphere) baseSphere.enabled = !allRoots;
         }
@@ -304,7 +309,10 @@ namespace Starfall.World
                     };
                 }
                 bool kidsReady = true;
-                foreach (var k in n.Kids) { Visit(k, cam); kidsReady &= k.Ready || Covered(k); }
+                // nearest child first (cheap insertion sort of four)
+                var ko = new Node[4]; for (int i = 0; i < 4; i++) ko[i] = n.Kids[i];
+                for (int i = 1; i < 4; i++) { var x = ko[i]; float dx = (x.Centre - cam).sqrMagnitude; int j = i - 1; while (j >= 0 && (ko[j].Centre - cam).sqrMagnitude > dx) { ko[j + 1] = ko[j]; j--; } ko[j + 1] = x; }
+                foreach (var k in ko) { Visit(k, cam); kidsReady &= k.Ready || Covered(k); }
                 // keep the parent until every child can draw (no holes while chunks build)
                 if (n.Go) n.Go.SetActive(!kidsReady);
                 if (!kidsReady) Ensure(n);
@@ -331,14 +339,16 @@ namespace Starfall.World
             if (n.Go) return;
             if (n.Job == null)
             {
-                if (pending >= BuildsPerFrame) return;
-                pending++;
+                if (pending >= BuildsPerFrame || inFlight >= MaxInFlight) return;
+                pending++; System.Threading.Interlocked.Increment(ref inFlight);
                 var b = body; int face = n.Face; var c = n.C; float s = n.S; float skirt = n.Edge * .03f;
-                n.Job = Task.Run(() => BuildData(b, face, c, s, skirt));
+                n.Job = Task.Run(() => { try { return BuildData(b, face, c, s, skirt); } finally { System.Threading.Interlocked.Decrement(ref inFlight); } });
                 return;
             }
             if (!n.Job.IsCompleted) return;
             if (n.Job.IsFaulted) { Debug.LogException(n.Job.Exception); n.Job = null; return; }
+            if (finished >= FinishPerFrame) return;
+            finished++;
             var data = n.Job.Result; n.Job = null;
             var mesh = new Mesh { name = "chunk" };
             mesh.SetVertices(data.V); mesh.SetNormals(data.N); mesh.SetUVs(0, data.UV); mesh.SetUVs(1, data.UV2); mesh.SetTriangles(data.I, 0); mesh.RecalculateBounds(); mesh.RecalculateTangents();
