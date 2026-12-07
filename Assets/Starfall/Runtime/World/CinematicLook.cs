@@ -34,7 +34,7 @@ namespace Starfall.World
         public float inkFar = 1500f;
         public float grain = .03f;
         public bool paintedPass = true;
-        public bool dayShafts = true;
+        public bool dayShafts = false;   // HDRP volumetric fog darkened everything on the PC (forest-after vs forest-nofog, 2026-12-07): off
 
         public static void Apply(Transform root, VolumeProfile prof, Light sun, Light fill)
         {
