@@ -77,7 +77,7 @@ namespace Starfall.Art
         public static GameObject Weapon(string name, Transform parent) => Spawn("Weapons/" + name, parent, Faction.Livre);
         public static GameObject Port(string piece, Transform parent) => Spawn("Port/" + piece, parent, Faction.Livre);
 
-        /// <summary>CC0 Poly Haven prop (Resources/StarfallArt/Props/&lt;id&gt;/&lt;id&gt;), keeps its own PBR materials.
+        /// <summary>CC0 Poly Haven prop (Resources/StarfallArt/Props/id/id), keeps its own PBR materials.
         /// Gets a BoxCollider around its renderers so players don't walk through it.</summary>
         public static GameObject Prop(string id, Transform parent, bool collider = true)
         {
@@ -176,6 +176,7 @@ namespace Starfall.Art
                 _ => null,
             };
             if (m == null && original != null && slot.StartsWith("SFC_")) m = CharacterMat(slot, original);
+            if (m == null && slot.StartsWith("AI_")) m = AiArt.Material(slot.Substring(3));   // AI-generated models
             if (m != null) m.name = key;
             mats[key] = m;
             return m;

@@ -178,6 +178,21 @@ namespace Starfall.EditorTools
                         Starfall.UI.GameInput.TestMove = new Vector2(float.Parse(pp[1], ic2), 0);
                         Starfall.UI.GameInput.TestMoveUntil = Time.time + float.Parse(pp[2], ic2);
                     }
+                    // optional "aiprop <id> <right> <up> <forward>": an AI-generated model (Props/<id>) next to our ship;
+                    // shots can then target "aiprop"
+                    var ap = Arg(lines, "aiprop");
+                    if (ap != null && me.Ship != null)
+                    {
+                        var a = ap.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+                        var go = Starfall.Art.AiArt.Prop(a[0], null, false);
+                        if (go != null && a.Length >= 4)
+                        {
+                            var st = me.Ship.transform;
+                            go.transform.SetPositionAndRotation(st.position + st.right * F(a[1]) + st.up * F(a[2]) + st.forward * F(a[3]), st.rotation);
+                        }
+                        aiProp = go;
+                        lock (log) log.AppendLine("[aiprop] " + a[0] + (go != null ? " ok" : " missing"));
+                    }
                     SessionState.SetInt("sf_at_phase", 2); phaseStart = now; return;
                 case 2: // shots, one per few frames
                     var shots = Shots(lines);
@@ -198,6 +213,7 @@ namespace Starfall.EditorTools
         }
 
         static Starfall.Net.ShipNet pilotShip; static Vector3 pilotFwd0, pilotUp0;
+        static GameObject aiProp;
 
         static void Capture(string id, Shot s, bool poseOnly = false)
         {
@@ -211,6 +227,13 @@ namespace Starfall.EditorTools
                     var sh = me != null && me.Ship != null ? me.Ship : null;
                     if (sh == null) foreach (var x in ShipNet.All) { sh = x; break; }
                     pivot = sh ? sh.transform.position : Vector3.zero; frame = sh ? sh.transform.rotation : Quaternion.identity; break;
+                case "ait0": case "ait1": case "ait2": case "ait3": case "ait4": case "ait5": case "ait6": case "ait7":
+                {   // the Nth AI-traffic ship (Starfall.Art.AiTraffic), framed with its own rotation
+                    var tr = GameObject.Find("AI traffic"); int k = s.Target[3] - '0', seen = 0; Transform hit = null;
+                    if (tr) foreach (Transform ch in tr.transform) if (ch.name.Contains("(tráfego)") && seen++ == k) { hit = ch; break; }
+                    pivot = hit ? hit.position : Vector3.zero; frame = hit ? hit.rotation : Quaternion.identity; break;
+                }
+                case "aiprop": pivot = aiProp ? aiProp.transform.position + aiProp.transform.up * 4 : Vector3.zero; frame = aiProp ? aiProp.transform.rotation : Quaternion.identity; break;
                 case "port": pivot = U.Port != null ? U.Port.Center + Vector3.up * 120 : Vector3.zero; break;
                 case "star": pivot = U.Star != null ? U.Star.Center : Vector3.zero; break;
                 case "planet":
