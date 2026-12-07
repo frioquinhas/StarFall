@@ -68,7 +68,7 @@ Shader "Starfall/Ocean"
         float3 g;
         float h = Waves(pl, _Time.y, 0, 5, saturate(1.0 - dist / 3000.0), g);
         float3 upW = normalize(mul((float3x3)_PlanetL2W, upL));
-        rws += upW * h;
+        // no vertical displacement: low beaches sit within centimetres of sea level and would flood; the waves live in the normals
         o.positionRWS = rws;
         o.planetPos = pl;
         o.patchR = length(v.positionOS.xz);
@@ -82,7 +82,7 @@ Shader "Starfall/Ocean"
         float dist = length(i.positionRWS);
         float3 upL = normalize(i.planetPos + _Ref.xyz);
         float3 g;
-        Waves(i.planetPos, _Time.y, 0, SF_WAVES, saturate(1.0 - dist / 1500.0), g);
+        Waves(i.planetPos, _Time.y, 0, SF_WAVES, saturate(1.0 - dist / 1500.0) * 1.8, g);
         float3 gT = g - upL * dot(g, upL);
         float3 nL = normalize(upL - gT);
         float3 n = normalize(mul((float3x3)_PlanetL2W, nL));
@@ -95,7 +95,7 @@ Shader "Starfall/Ocean"
         float fres = 0.1 + 0.9 * pow(1.0 - ndv, 4.0);                           // a touch more reflective than real water: painterly
         float3 r = reflect(-v, n);
         float rUp = saturate(dot(r, up));
-        float3 horizon = lerp(_Sky.rgb, float3(1.0, 0.95, 0.88), 0.55) * 1.5;
+        float3 horizon = lerp(_Sky.rgb, float3(0.9, 0.95, 1.0), 0.3) * 1.3;
         float3 sky = lerp(horizon, _Sky.rgb * 0.75, pow(rUp, 0.6));            // pale bright horizon, deeper blue overhead
 
         // water depth from the scene behind (the sea floor sits just under the surface; it rises at the shore)
@@ -110,7 +110,7 @@ Shader "Starfall/Ocean"
             PositionInputs pin = GetPositionInput(i.positionCS.xy, _ScreenSize.zw, depth, UNITY_MATRIX_I_VP, UNITY_MATRIX_V);
             under = max(0.0, (length(pin.positionWS) - dist) * max(ndv, 0.05));
         }
-        float shore = 1.0 - saturate(under / 0.24);
+        float shore = 0.0;   // the sea floor coincides with the surface (flat painted sea), so depth can't find the shore yet
         float spec = pow(saturate(dot(r, sun)), 600.0) * 60.0 + pow(saturate(dot(r, sun)), 40.0) * 0.6;
         float3 sunLight = _SunCol.rgb * saturate(dot(up, sun));
 
@@ -122,7 +122,7 @@ Shader "Starfall/Ocean"
         float foamNoise = sin(dot(g, float3(37.0, 41.0, 43.0)) + _Time.y * 0.7);   // from the wave field itself, so it never jumps
         float foam = saturate((i.crest - (0.55 - _Rough * 0.25)) * 3.0) * saturate(foamNoise * 0.5 + 0.7);
         float3 col = lerp(body, sky * day + 0.02, fres) + _SunCol.rgb * spec * day;
-        float shoreFoam = smoothstep(0.55, 0.95, shore) * saturate(foamNoise * 0.5 + 0.75);
+        float shoreFoam = 0.0;
         foam = max(foam, shoreFoam);
         col = lerp(col, (sunLight * 0.3 + _Sky.rgb * 0.5) * 0.9, foam * 0.85);
 
@@ -142,6 +142,7 @@ Shader "Starfall/Ocean"
             Blend SrcAlpha OneMinusSrcAlpha
             ZWrite Off
             Cull Off
+            Offset -2, -2   // sits exactly on the flat painted sea of the terrain
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
