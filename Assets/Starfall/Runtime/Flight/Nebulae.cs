@@ -159,14 +159,14 @@ namespace Starfall.Flight
 
             // far glow
             for (int i = 0; i < 5; i++)
-                list.Add(new SpriteDef { Pos = c.Rotation * new Vector3(r.Range(-.3f, .3f) * R * c.Elongation, r.Range(-.15f, .15f) * R, r.Range(-.2f, .2f) * R), Size = R * c.Elongation * r.Range(.9f, 1.3f) * (c.Dust ? .7f : 1f), Color = (i == 0 ? c.Core : i % 2 == 0 ? c.Mid : c.Rim) * (c.Dust ? .3f : .42f), Rotation = r.Range(0, 6.28f), Cell = i % 4 });
+                list.Add(new SpriteDef { Pos = c.Rotation * new Vector3(r.Range(-.3f, .3f) * R * c.Elongation, r.Range(-.15f, .15f) * R, r.Range(-.2f, .2f) * R), Size = R * c.Elongation * r.Range(.9f, 1.3f) * (c.Dust ? .7f : 1f), Color = (i == 0 ? c.Core : i % 2 == 0 ? c.Mid : c.Rim) * (c.Dust ? .3f : .6f), Rotation = r.Range(0, 6.28f), Cell = i % 4 });
             var farMat = SpriteKit.Material(atlas, Color.white, 1f, .15f); SpriteKit.Fade(farMat, .45f, .9f);
             SpriteKit.Renderer(c.Anchor, "Brilho distante", SpriteKit.Build(list), farMat);
 
             // puffs that give the cloud its body, lit from the star: bright backlit edges facing it, dark dusty hearts
             list.Clear();
             var U = Universe.Instance; var toStar = U != null && U.Star != null ? (U.Star.Center - c.Center).normalized : Vector3.up;
-            int puffs = c.Dust ? 240 : 520, guard = 0;
+            int puffs = c.Dust ? 240 : 400, guard = 0;
             while (list.Count < puffs && guard++ < puffs * 40)
             {
                 var lp = new Vector3(r.Range(-1, 1) * c.Elongation, r.Range(-1, 1), r.Range(-1, 1)) * R;
@@ -175,12 +175,12 @@ namespace Starfall.Flight
                 var q = Quaternion.Inverse(c.Rotation) * (wp - c.Center); q.x /= c.Elongation; float dn = q.magnitude / R;
                 float facing = Vector3.Dot((wp - c.Center).normalized, toStar);
                 float light = Mathf.Lerp(.25f, 1.7f, Mathf.SmoothStep(0, 1, facing * .6f + .45f)) * Mathf.Lerp(.55f, 1.2f, dn);
-                var col = c.ColorAt(dn) * r.Range(.75f, 1.15f) * light * (c.Dust ? .2f : .3f);
+                var col = SpriteKit.Saturate(c.ColorAt(dn), c.Dust ? 1f : 1.25f) * r.Range(.75f, 1.15f) * light * (c.Dust ? .2f : .3f);
                 col.a = Mathf.Lerp(.95f, .25f, dn);   // dense hearts dim what lies behind them
                 if (facing > .55f && dn > .55f) col = Color.Lerp(col, c.Core * .6f, .35f);   // hot rim on the star side
                 // dark dust lanes on the shadowed side: sculpted silhouettes against the glow
                 if (!c.Dust && facing < -.05f && dn > .3f && r.Next() < .16f) { col = c.Rim * .025f; col.a = .9f; }
-                list.Add(new SpriteDef { Pos = L(wp), Size = R * r.Range(.1f, .26f) * (c.Dust ? .7f : 1f), Color = col * .75f, Rotation = r.Range(0, 6.28f), Cell = r.Int(0, 3) });
+                list.Add(new SpriteDef { Pos = L(wp), Size = R * (c.Dust ? r.Range(.1f, .26f) * .7f : r.Range(.16f, .38f)), Color = col * (c.Dust ? .75f : .6f), Rotation = r.Range(0, 6.28f), Cell = r.Int(0, 3) });
             }
             var puffMat = SpriteKit.Material(atlas, Color.white, 1f, .55f); SpriteKit.Fade(puffMat, .3f, 1.1f);
             SpriteKit.Renderer(c.Anchor, "Nuvens", SpriteKit.Build(list), puffMat);
@@ -197,9 +197,9 @@ namespace Starfall.Flight
                     var wp = c.Center + c.Rotation * lp;
                     if (c.Density(wp) < .45f) continue;
                     h++;
-                    var gc = Color.Lerp(c.Core, Color.white, .2f) * .35f; gc.a = 0;
+                    var gc = Color.Lerp(c.Core, Color.white, .2f) * .7f; gc.a = 0;
                     list.Add(new SpriteDef { Pos = L(wp), Size = R * r.Range(.35f, .6f), Color = gc, Rotation = r.Range(0, 6.28f), Cell = -1 });
-                    var sc = Color.Lerp(c.Core, Color.white, .6f) * 1.2f; sc.a = 0;
+                    var sc = Color.Lerp(c.Core, Color.white, .6f) * 2.5f; sc.a = 0;
                     list.Add(new SpriteDef { Pos = L(wp), Size = R * .06f, Color = sc, Cell = -1 });
                 }
                 var hm = SpriteKit.Material(halo, Color.white, 1f); SpriteKit.Fade(hm, .25f, .8f);
