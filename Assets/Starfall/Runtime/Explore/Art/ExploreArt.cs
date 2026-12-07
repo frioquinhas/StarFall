@@ -140,9 +140,24 @@ namespace Starfall.Explore
 
         public static Material Metal(Color c, float rust) => Build($"metal{c}{rust}", () =>
         {
-            var alb = Tex(128, true, (u, v) => { float n = TF(u, v, 8, 4), r = Mathf.Clamp01(TF(u, v, 5, 3, 13) * 3 + rust - .5f); var col = Color.Lerp(c * (.85f + n * .3f), new Color(.45f, .22f, .1f), r); col.a = 1; return col; });
-            var mask = Tex(128, false, (u, v) => { float r = Mathf.Clamp01(TF(u, v, 5, 3, 13) * 3 + rust - .5f); return new Color(1 - r, 1, 0, .5f - r * .4f); });
-            var m = Mats.Lit(Color.white, .5f, 1, alb); Mats.SetMask(m, mask);
+            // corrugated painted tin: rust gathers in patches and runs down in streaks; bare metal shows where paint chipped
+            float Rust(float u, float v)
+            {
+                float patch = TF(u, v, 5, 3, 13) * 2.2f + rust - .55f;
+                float streak = TF(u * 6, v * .7f, 6, 2, 31) * 1.6f + rust - .7f;   // tall, thin runs
+                return Mathf.SmoothStep(0, 1, Mathf.Clamp01(Mathf.Max(patch, streak) * 2.5f));
+            }
+            var alb = Tex(128, true, (u, v) =>
+            {
+                float n = TF(u, v, 10, 3), r = Rust(u, v), chip = Mathf.SmoothStep(.32f, .38f, TF(u, v, 18, 2, 7));
+                var paint = c * (.9f + n * .18f);
+                var col = Color.Lerp(paint, new Color(.55f, .55f, .56f), chip * .6f);
+                col = Color.Lerp(col, Color.Lerp(new Color(.42f, .2f, .09f), new Color(.6f, .32f, .14f), n + .5f), r);
+                col.a = 1; return col;
+            });
+            var mask = Tex(128, false, (u, v) => { float r = Rust(u, v), chip = Mathf.SmoothStep(.32f, .38f, TF(u, v, 18, 2, 7)); return new Color(Mathf.Clamp01(chip * .9f + .1f) * (1 - r), 1, 0, .38f - r * .3f); });
+            var m = Mats.Lit(Color.white, .35f, 1, alb); Mats.SetMask(m, mask);
+            Normal(m, NormalFrom((u, v) => Mathf.Sin(u * Mathf.PI * 2 * 16) * .5f + TF(u, v, 20, 2) * .15f, 128, 2.5f), .6f);
             return m;
         });
 
