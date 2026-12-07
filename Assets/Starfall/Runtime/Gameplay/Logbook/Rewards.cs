@@ -33,6 +33,12 @@ namespace Starfall.Gameplay.Screens
             if (string.IsNullOrEmpty(key)) return res;
             uint h = Rng.Hash("reward|" + key);
             if (Known.TryGetValue(key, out var k)) { res.Add(new ItemStack(k.id, k.count)); return res; }
+            if (key == "treasure-chest")
+            {
+                res.Add(new ItemStack(ItemDb.Dobrao, 200)); res.Add(new ItemStack(ItemDb.Idolo, 1)); res.Add(new ItemStack(ItemDb.MoedaVaharim, 3));
+                return res;
+            }
+            if (key == "monster-trophy") { res.Add(new ItemStack(ItemDb.OssoAntigo, 2)); res.Add(new ItemStack(ItemDb.Escama, 4)); return res; }
             if (key == "salvage-crate")
             {
                 res.Add(new ItemStack(ItemDb.Ferro, 10)); res.Add(new ItemStack(ItemDb.Bronze, 6));

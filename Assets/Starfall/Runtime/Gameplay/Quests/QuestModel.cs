@@ -50,7 +50,8 @@ namespace Starfall.Gameplay.Quests
     public enum Pattern : byte
     {
         ConvoyRaid, ShipTheftContract, Rescue, MonsterHunt, LostTreasure,
-        Smuggling, Investigation, Rebellion, CaptainDuel, BountyHunt
+        Smuggling, Investigation, Rebellion, CaptainDuel, BountyHunt,
+        Escort, Salvage, Sabotage, Heist   // added later: keep at the end, values are saved
     }
 
     public enum Role : byte { Giver, Target, Rival, Victim, Contact, Guardian, Culprit }
