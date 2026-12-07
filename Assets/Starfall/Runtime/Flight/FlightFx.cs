@@ -37,6 +37,8 @@ namespace Starfall.Flight
 
         const int StreakCount = 520; const float StreakBox = 420f;
         readonly List<SpriteDef> streaks = new(); Mesh streakMesh; Material streakMat; Transform streakRoot; MeshRenderer streakR;
+        Material heatMat; Transform heatT; float heat; Color heatAir = Color.white;
+        public static float Reentry { get; private set; }   // 0..1, for audio
         Material flashMat; Transform flashT; float flashAge = 9; float flashSize;
         readonly List<(Transform t, Material m, float age, float size)> bursts = new();
         Material burstTemplate; Mesh burstMesh;
@@ -62,6 +64,9 @@ namespace Starfall.Flight
             flashMat = SpriteKit.Material(star, Color.white, 0f);
             flashT = SpriteKit.Renderer(streakRoot, "Clarão do salto", SpriteKit.Build(new[] { new SpriteDef { Size = 1, Color = Color.white, Cell = -1 } }), flashMat).transform;
             burstTemplate = SpriteKit.Material(star, Color.white, 0f);
+            heatMat = SpriteKit.Material(SpriteKit.Halo(.12f, .25f), Color.white, 0f);
+            heatT = SpriteKit.Renderer(null, "Calor de reentrada", SpriteKit.Build(new[] { new SpriteDef { Size = 1, Color = Color.white, Cell = -1 } }), heatMat).transform;
+            DontDestroyOnLoad(heatT.gameObject);
             burstMesh = SpriteKit.Build(new[] { new SpriteDef { Size = 1, Color = Color.white, Cell = -1 } });
 
             var go = new GameObject("Pós-processamento de velocidade"); DontDestroyOnLoad(go);
@@ -115,6 +120,24 @@ namespace Starfall.Flight
             lastVel = vel; lastSpeed = speed;
             float accelN = Mathf.Clamp(accel / Mathf.Max(30f, speed * .5f + 30f), -1, 1);
 
+            // ---- re-entry: a plasma glow on the bow, orange streaks, rumble ----
+            float air = helm ? Atmo.Depth(ship.transform.position, out heatAir) : 0;
+            float wantHeat = air > 0 ? Mathf.Clamp01((speed - 220f) / 900f) * Mathf.Clamp01(air * 3f) : 0;
+            heat = Mathf.MoveTowards(heat, wantHeat, dt * 1.5f); Reentry = heat;
+            if (heatT)
+            {
+                heatT.gameObject.SetActive(heat > .01f);
+                if (heat > .01f)
+                {
+                    float len = rig.ShipLength;
+                    heatT.position = ship.transform.position + (speed > 1 ? vel / speed : fwd) * len * .55f;
+                    var hc = Color.Lerp(new Color(1f, .55f, .2f), Color.Lerp(heatAir, Color.white, .5f), .3f); hc.a = 1;
+                    heatMat.SetColor("_Tint", hc);
+                    heatMat.SetFloat("_Intensity", heat * (2.2f + Mathf.PerlinNoise(Time.time * 9, 0) * .8f));
+                    SpriteKit.Build(new[] { new SpriteDef { Size = len * (.35f + heat * .45f), Color = Color.white, Cell = -1 } }, heatT.GetComponent<MeshFilter>().sharedMesh);
+                }
+            }
+
             // ---- field of view ----
             float target = 60;
             if (helm)
@@ -137,7 +160,7 @@ namespace Starfall.Flight
                 kick = Mathf.Max(0, kick - dt * 2.2f);
                 float amp = Mathf.Max(0, ship.ThrustLevel) * (drive.Tier == DriveTier.Impulso ? .35f : .08f)
                           + (spool ? drive.Spool * drive.Spool * .9f : 0) + (travel ? .3f : 0) + kick * 1.4f + neb * .35f
-                          + drive.SailOpen * .05f;
+                          + drive.SailOpen * .05f + heat * .8f;
                 shakeT += dt * (6 + amp * 10);
                 var e = new Vector3(Mathf.PerlinNoise(shakeT, .3f) - .5f, Mathf.PerlinNoise(.7f, shakeT) - .5f, (Mathf.PerlinNoise(shakeT * .7f, shakeT * .7f) - .5f) * .6f) * amp * 1.6f;
                 cam.transform.rotation *= Quaternion.Euler(e);
@@ -147,14 +170,15 @@ namespace Starfall.Flight
             if (streakR)
             {
                 float app = travel ? 1400f : ApparentSpeed(speed);
-                float vis = travel ? 1 : Mathf.Clamp01((speed - 120f) / 900f);
+                float vis = travel ? 1 : Mathf.Max(Mathf.Clamp01((speed - 120f) / 900f), heat);
                 tunnel = Mathf.MoveTowards(tunnel, travel ? 1 : 0, dt * 1.5f);
                 if (!helm && DebugActive && debugTravel) tunnel = 1;
                 streakR.enabled = vis > .01f && (helm || DebugActive);
                 if (streakR.enabled) StepStreaks(cam.transform.position, speed > 1 ? vel / speed : fwd, app, dt);
                 float len = Mathf.Lerp(app * .09f, app * .16f, tunnel);
                 streakMat.SetVector("_Stretch", new Vector4(-(speed > 1 ? vel / speed : fwd).x, -(speed > 1 ? vel / speed : fwd).y, -(speed > 1 ? vel / speed : fwd).z, len));
-                streakMat.SetFloat("_Intensity", vis * Mathf.Lerp(1.6f, 4f, tunnel) * (1 - neb * .5f));
+                streakMat.SetFloat("_Intensity", vis * Mathf.Lerp(1.6f, 4f, tunnel) * (1 - neb * .5f) * (1 + heat * 1.5f));
+                streakMat.SetColor("_Tint", Color.Lerp(Color.white, new Color(1f, .6f, .3f), heat));
                 streakRoot.position = cam.transform.position;
             }
 
@@ -171,7 +195,7 @@ namespace Starfall.Flight
             if (post)
             {
                 float extreme = helm ? Mathf.Clamp01(Mathf.Log10(1 + speed / 2000f) / 1.6f) : 0;
-                chroma.intensity.value = Mathf.Clamp01(extreme * .35f + tunnel * .55f + (spool ? drive.Spool * .2f : 0) + kick * .2f);
+                chroma.intensity.value = Mathf.Clamp01(extreme * .35f + tunnel * .55f + (spool ? drive.Spool * .2f : 0) + kick * .2f + heat * .3f);
                 lens.intensity.value = Mathf.Clamp(-(tunnel * .28f + extreme * .06f) + (spool ? drive.Spool * .12f : 0), -1, 1);
                 blur.intensity.value = tunnel * .6f;
                 float fl = Mathf.Exp(-flashAge * 4f) * flashSize;

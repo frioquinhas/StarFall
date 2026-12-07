@@ -75,7 +75,7 @@ namespace Starfall.Flight
                     {
                         float cloud = Mathf.Clamp01(n2.Fbm(d.x * 6f, d.y * 6f, d.z * 6f, 5) * 1.4f + .55f);
                         // unresolved stars: fine grain that reads as countless distant suns
-                        float grain = Mathf.Max(0, n3.Sample(d.x * 420f, d.y * 420f, d.z * 420f)) * .45f + Mathf.Max(0, n3.Sample(d.x * 160f + 9, d.y * 160f, d.z * 160f)) * .35f;
+                        float grain = Mathf.Max(0, n3.Sample(d.x * 160f + 9, d.y * 160f, d.z * 160f)) * .4f;
                         float glow = bandK * (.25f + .75f * cloud) * (.6f + grain) * (1 + coreK * 5f) + coreK * .5f * cloud;
                         // dark dust lanes split the band down the middle
                         float lane = 1 - Mathf.Abs(n.Fbm(d.x * 9f + 3, d.y * 9f, d.z * 9f, 4)) * 4f;
@@ -97,7 +97,7 @@ namespace Starfall.Flight
                         float s = 3.2f / p.Radius * .25f;
                         float wx = n.Fbm(d.x * s + i * 7, d.y * s, d.z * s, 3), wy = n2.Fbm(d.x * s, d.y * s + i * 5, d.z * s, 3), wz = n3.Fbm(d.x * s, d.y * s, d.z * s + i * 3, 3);
                         float qx = d.x * s * 2 + wx * 2.2f, qy = d.y * s * 2 + wy * 2.2f, qz = d.z * s * 2 + wz * 2.2f;
-                        float dens = n.Fbm(qx, qy, qz, 6);
+                        float dens = n.Fbm(qx, qy, qz, 4);
                         float shape = ang + (wx + wy) * .7f;
                         float mask = Mathf.Clamp01(1.05f - shape); mask = mask * mask * (3 - 2 * mask);
                         float body = Mathf.Pow(Mathf.Max(0, dens + .22f) * 1.8f * mask, 1.6f);

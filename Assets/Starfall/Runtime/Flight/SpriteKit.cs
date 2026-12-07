@@ -160,12 +160,12 @@ namespace Starfall.Flight
                     for (int x = 0; x < half; x++)
                     {
                         float u = (x + .5f) / half * 2 - 1, v = (y + .5f) / half * 2 - 1;
-                        float w = n.Fbm(u * 1.4f + 7, v * 1.4f, cell * 3.1f, 3);
-                        float d = Mathf.Sqrt(u * u + v * v) + w * .45f;
-                        float fall = Mathf.Clamp01(1.05f - d); fall = fall * fall * (3 - 2 * fall);
-                        float body = Mathf.Max(0, n.Fbm(u * 2.6f + w * 1.5f, v * 2.6f - w, 1.7f + cell, 5) + .3f) * 1.5f;
-                        float wisp = Mathf.Pow(Mathf.Max(0, 1 - Mathf.Abs(n.Fbm(u * 4 + 3, v * 4, w * 2, 4)) * 3.5f), 3) * .5f;
-                        float val = Mathf.Clamp01((body + wisp) * fall);
+                        // big soft billows: low frequency, few octaves, gentle edges (no cauliflower detail)
+                        float w = n.Fbm(u * 1.1f + 7, v * 1.1f, cell * 3.1f, 2);
+                        float d = Mathf.Sqrt(u * u + v * v) + w * .35f;
+                        float fall = Mathf.Clamp01(1.1f - d); fall = fall * fall * (3 - 2 * fall);
+                        float body = Mathf.SmoothStep(0, 1, Mathf.Clamp01(n.Fbm(u * 1.6f + w, v * 1.6f - w, 1.7f + cell, 3) * 1.6f + .55f));
+                        float val = Mathf.Clamp01(body * fall * 1.1f);
                         px[(oy + y) * size + ox + x] = Gray(val, val);
                     }
             }
