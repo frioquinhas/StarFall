@@ -100,7 +100,7 @@ class Ship:
         b.tube(keel, .1, "SFA_DarkWood", seg=8, uv_len=2)
         b.tube([p + Vector((0, -.1, 0)) for p in keel], .05, "SFA_Brass", seg=6, uv_len=2)
         if not boat:
-            self.portholes(); self.stem_and_bowsprit(); self.wings(); self.figure_lights()
+            self.portholes(); self.stem_and_bowsprit(); self.wings(); self.figure_lights(); self.fins(); self.bow_ornament()
 
     def portholes(self):
         b = self.b
@@ -182,6 +182,58 @@ class Ship:
                     return p + Vector((0, bil, -bil * .3))
                 b.grid(fn, 6, 10, "SFA_SolarSail", double=True, uvfn=lambda u, v, k=k: ((k + u) / (ribs - 1), 1 - v))
             b.sphere(root, .14, "SFA_Brass", seg=10, rings=6)
+
+    def fins(self):
+        """Ventral keel-sail and a tall stern rudder fin: solar membranes on brass ribs (the film-style silhouette)."""
+        b = self.b
+        # keel sail under the belly, swept back
+        root0, root1 = .32, .72
+        def keel(u, v):
+            t = root0 + (root1 - root0) * u
+            top = hull_pt(t, math.pi / 2, False, .05)
+            depth = 2.6 * math.sin(math.pi * u) ** .8 * (1 - .3 * u)
+            sweep = 1.4 * v * v
+            return top + Vector((0, -depth * v, sweep))
+        b.grid(keel, 18, 8, "SFA_SolarSail", double=True, uvfn=lambda u, v: (u, 1 - v))
+        b.tube([keel(i / 18, 1) for i in range(19)], .05, "SFA_Brass", seg=6)
+        for k in range(5):
+            u = (k + .5) / 5
+            b.tube([keel(u, j / 6) for j in range(7)], .04, "SFA_Brass", seg=6, radii=[.06 - .03 * j / 6 for j in range(7)])
+        # rudder fin rising under the stern gallery
+        def rud(u, v):
+            t = .9 + .1 * u
+            top = Vector((0, Lift(t) - Depth(t, False) * .9, Zt(t)))
+            return top + Vector((0, -2.0 * v * (1 - .4 * u), .9 * v + .5 * u * v))
+        b.grid(rud, 8, 8, "SFA_DarkWood", double=True, uvfn=lambda u, v: (u * 2, v * 2))
+        b.tube([rud(i / 8, 1) for i in range(9)], .06, "SFA_Brass", seg=6)
+        b.tube([rud(1, j / 8) for j in range(9)], .06, "SFA_Brass", seg=6)
+
+    def bow_ornament(self):
+        """Figurehead: a brass eight-pointed star with swept feather-wings, set on the stem under the bowsprit."""
+        b = self.b
+        c = Vector((0, Lift(0) + .15, Zt(0) - .45))
+        n = Vector((0, .2, -1)).normalized()
+        pts = []
+        for k in range(17):
+            a = k * math.pi / 8; r = .5 if k % 2 == 0 else .2
+            pts.append(c + Vector((math.cos(a) * r, math.sin(a) * r, 0)))
+        # star as a fan of thin wedges
+        for k in range(16):
+            a0, a1 = k * math.pi / 8, (k + 1) * math.pi / 8
+            r0 = .5 if k % 2 == 0 else .2; r1 = .5 if (k + 1) % 2 == 0 else .2
+            p0 = c + Vector((math.cos(a0) * r0, math.sin(a0) * r0, 0)); p1 = c + Vector((math.cos(a1) * r1, math.sin(a1) * r1, 0))
+            tip = c + Vector((0, 0, -.12))
+            v0 = b.bm.verts.new(sfmesh.B(p0)); v1 = b.bm.verts.new(sfmesh.B(p1)); vt = b.bm.verts.new(sfmesh.B(tip)); vb = b.bm.verts.new(sfmesh.B(c + Vector((0, 0, .06))))
+            b.face([v0, v1, vt], [(0, 0), (1, 0), (.5, 1)], "SFA_Brass", False, out=Vector((0, 0, -1)))
+            b.face([v1, v0, vb], [(0, 0), (1, 0), (.5, 1)], "SFA_Brass", False, out=Vector((0, 0, 1)))
+        b.sphere(c + Vector((0, 0, -.1)), .09, "SFA_Lantern", seg=10, rings=6)
+        for side in (-1, 1):
+            for f in range(5):
+                ln = 1.6 - f * .22
+                ang = math.radians(10 + f * 9)
+                p0 = c + Vector((side * .25, .05 - f * .06, .1))
+                pts = [p0 + Vector((side * math.cos(ang) * ln * i / 8, math.sin(ang) * ln * i / 8 * .6 - .1 * (i / 8) ** 2, .55 * ln * (i / 8) ** 1.4)) for i in range(9)]
+                b.tube(pts, .04, "SFA_Brass", seg=6, radii=[.07 * (1 - i / 9) + .012 for i in range(9)])
 
     def figure_lights(self):
         b = self.b
@@ -377,9 +429,9 @@ class Ship:
             self.mast_tops.append((top, lower, z, sc))
             b.marker(f"Mast_{mi}", Vector((0, Lift(t), z)), (0, 1, 0))
             # yards (long, tapering, reaching well past the hull) and the sails between them
-            n_sails = 3 if not boat else 2
-            ys = [Lift(t) + h * f for f in ((.3, .55, .78, .95) if not boat else (.32, .66, .92))]
-            span = [4.6, 4.0, 3.3, 2.4] if not boat else [3.0, 2.4, 1.6]
+            n_sails = 4 if not boat else 2
+            ys = [Lift(t) + h * f for f in ((.26, .47, .66, .83, .97) if not boat else (.32, .66, .92))]
+            span = [4.8, 4.3, 3.7, 3.0, 2.2] if not boat else [3.0, 2.4, 1.6]
             yard_pts = []
             for k, yy in enumerate(ys):
                 half = span[k] * sc * (1.0 if not boat else .9)
@@ -390,7 +442,7 @@ class Ship:
                 yard_pts.append((yy, half))
             for k in range(n_sails):
                 (yt, ht), (yb, hb) = yard_pts[k + 1], yard_pts[k]
-                self.sail(z - .15, yt, yb, ht * .94, hb * .96, belly=.9 * sc + .35, idx=sail_i); sail_i += 1
+                self.sail(z - .15, yt, yb, ht * .94, hb * .96, belly=(.95 - .12 * k) * sc + .3, idx=sail_i); sail_i += 1
             # stacked small top sail above the last yard (triangular-ish "kite")
             # shrouds: from below the top down to chainplates on both rails, with ratlines
             for side in (-1, 1):
@@ -435,32 +487,33 @@ class Ship:
                 b.tube([Vector((.25 * sc + .05, Lift(t) + 3.0, z + .05)), Vector((.25 * sc + .05, Lift(t) + .05, z + .05))], .04, "SFA_Brass", seg=6)
 
     def sail(self, z, yt, yb, ht, hb, belly, idx):
-        """Billowing solar sail between two yards. Puffs forward (-Z) with soft vertical lobes."""
+        """Billowing solar sail between two yards: one big pillow of cloth that puffs forward (-Z), fullest low
+        in the middle, with soft horizontal reef creases; the foot curves up between the clews."""
         b = self.b
-        lobes = 3
         def fn(u, v):
             # u across (port -> starboard), v from top yard (0) to bottom yard (1)
             half = ht + (hb - ht) * v
             x = (2 * u - 1) * half
             y = yt + (yb - yt) * v
-            yy = y - .18 * (1 - (2 * u - 1) ** 2) * math.sin(math.pi * v) * 0
-            env = math.sin(math.pi * u) ** .75 * math.sin(math.pi * min(1, v * 1.05)) ** .6
-            lobe = .82 + .18 * abs(math.sin(math.pi * u * lobes))
-            foot = .12 * math.sin(math.pi * u) * v ** 3      # the foot lifts in the middle
-            return Vector((x * (1 - .04 * env), yy + foot, z - belly * env * lobe))
-        b.grid(fn, 24, 14, "SFA_SolarSail", double=True, uvfn=lambda u, v: (u, 1 - v),
+            su = math.sin(math.pi * u)
+            env = su ** .7 * math.sin(math.pi * min(1, v * 1.02)) ** .55 * (.75 + .25 * v)
+            crease = 1 - .06 * (math.sin(math.pi * v * 3) ** 2) * su
+            foot = .22 * su ** 1.5 * v ** 4              # the foot lifts in the middle
+            pull = 1 - .05 * env                          # the leeches pull in as the sail fills
+            return Vector((x * pull, y + foot, z - belly * env * crease))
+        b.grid(fn, 26, 16, "SFA_SolarSail", double=True, uvfn=lambda u, v: (u, 1 - v),
                face_dir=lambda u, v, p: Vector((0, 0, -1)))
         # bolt rope along the foot and leeches
-        pts = [fn(i / 24, 1.0) for i in range(25)]
+        pts = [fn(i / 26, 1.0) for i in range(27)]
         b.tube(pts, .02, "SFA_Rope", seg=4, cap=False)
         for u in (0.0, 1.0):
-            b.tube([fn(u, j / 14) for j in range(15)], .018, "SFA_Rope", seg=4, cap=False)
+            b.tube([fn(u, j / 16) for j in range(17)], .018, "SFA_Rope", seg=4, cap=False)
         b.marker(f"Sail_{idx}", Vector((0, (yt + yb) / 2, z - belly * .6)), (0, 0, -1))
 
     def jibs(self, top, lower):
         b = self.b
         tip, base, d = self.bowsprit_tip, self.bowsprit_base, self.bow_dir
-        for k, (a, c) in enumerate(((top.lerp(lower, .45), tip), (lower + Vector((0, .2, 0)), base + d * 3.5))):
+        for k, (a, c) in enumerate(((top.lerp(lower, .62), tip), (lower + Vector((0, .2, 0)), base + d * 3.5))):
             foot = Vector((0, Lift(.16) + bulwark_h(.16, False) + .9, Zt(.16))) if k == 1 else base + d * 2.6
             def fn(u, v, a=a, c=c, foot=foot):
                 # triangle a (head), c (tack), foot (clew), billowing sideways
