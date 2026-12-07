@@ -98,6 +98,18 @@ namespace Starfall.Tests
         }
 
         [Test]
+        public void CraftingSpendsIngredientsOnlyOnSuccess()
+        {
+            var inv = new Inventory();
+            var kit = Crafting.All.Find(r => r.Makes == ItemDb.KitMedico);
+            Assert.IsFalse(Crafting.Craft(inv, kit, out _));
+            inv.Add(new ItemStack(ItemDb.Seiva, 3)); inv.Add(new ItemStack(ItemDb.FibraVela, 2));
+            Assert.IsTrue(Crafting.Craft(inv, kit, out _));
+            Assert.AreEqual(1, inv.Count(ItemDb.KitMedico)); Assert.AreEqual(1, inv.Count(ItemDb.Seiva)); Assert.AreEqual(0, inv.Count(ItemDb.FibraVela));
+            foreach (var r in Crafting.All) foreach (var (id, _) in r.Needs) Assert.IsNotNull(ItemDb.Get(id));
+        }
+
+        [Test]
         public void BlasterSeedKeepsTypeAndRarity()
         {
             foreach (BlasterType t in System.Enum.GetValues(typeof(BlasterType)))
