@@ -51,6 +51,24 @@ namespace Starfall.Art
             var art = holder.AddComponent<ShipArt>();
             art.Init(inst.transform, metresPerUnit);
             ApplyMaterials(inst, faction);
+            // distant LOD: a decimated copy with the same transform; LODGroup swaps them by screen size
+            var lodAsset = Model("Ships/" + ShipModelName(cls) + "_LOD1");
+            if (lodAsset != null)
+            {
+                var lod = Object.Instantiate(lodAsset, holder.transform, false);
+                lod.name = lodAsset.name;
+                lod.transform.localPosition = inst.transform.localPosition;
+                lod.transform.localRotation = inst.transform.localRotation;
+                lod.transform.localScale = inst.transform.localScale;
+                ApplyMaterials(lod, faction);
+                var group = holder.AddComponent<LODGroup>();
+                group.SetLODs(new[]
+                {
+                    new LOD(.12f, inst.GetComponentsInChildren<Renderer>()),
+                    new LOD(.004f, lod.GetComponentsInChildren<Renderer>()),
+                });
+                group.RecalculateBounds();
+            }
             art.CollectRenderers();
             return art;
         }

@@ -635,6 +635,14 @@ if __name__ == "__main__":
         tris = sum(len(p.vertices) - 2 for p in ob.data.polygons)
         print(f"[starfall] {n}: {tris} triangles")
         export_fbx(os.path.join(out, n + ".fbx"), [ob])
+        # LOD1 for distant ships: same silhouette, about a quarter of the triangles, no markers
+        lod = ob.copy(); lod.data = ob.data.copy(); lod.name = n + "_LOD1"; bpy.context.scene.collection.objects.link(lod)
+        for c in list(lod.children): bpy.data.objects.remove(c)
+        dm = lod.modifiers.new("dec", 'DECIMATE'); dm.ratio = .22; dm.use_collapse_triangulate = True
+        bpy.context.view_layer.objects.active = lod; bpy.ops.object.modifier_apply(modifier=dm.name)
+        print(f"[starfall] {n}_LOD1: {sum(len(p.vertices) - 2 for p in lod.data.polygons)} triangles")
+        export_fbx(os.path.join(out, n + "_LOD1.fbx"), [lod])
+        bpy.data.objects.remove(lod)
         if prev:
             for v in prev.split(","):
                 tgt = Vector((0, 7.5, 1.0)) if v == "bow" else Vector((0, 0, 4.0 if n != "Bote" else 1.0))
