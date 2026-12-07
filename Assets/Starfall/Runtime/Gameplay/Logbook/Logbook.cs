@@ -205,7 +205,19 @@ namespace Starfall.Gameplay.Screens
             var loc = qs.Context.Find(market);
             if (loc == null) return false;
             price = Market.PriceOf(qs.Context.UniverseSeed, market, loc.Controller, (ushort)item, Epoch());
+            price = WithPerk(player, loc.Controller, price);
             return price.Buy > 0;
+        }
+
+        /// <summary>Faction rank perk: cheaper buys and dearer sales in that faction's markets.</summary>
+        static Price WithPerk(string player, Starfall.Gen.Faction controller, Price p)
+        {
+            int rank = Ranks.RankServer.Instance ? Ranks.RankServer.Instance.RankOf(player, controller) : 0;
+            if (rank <= 0 || p.Buy <= 0) return p;
+            float k = Ranks.RankRules.MarketPerk(rank) * 0.5f;   // half on buying, half on selling: never a free loop
+            int buy = Mathf.Max(1, Mathf.RoundToInt(p.Buy * (1 - k)));
+            int sell = Mathf.Min(buy - 1, Mathf.RoundToInt(p.Sell * (1 + k)));
+            return new Price(p.Item, buy, Mathf.Max(0, sell));
         }
 
         void Buy(ulong sender, string itemText, string countText)
@@ -313,6 +325,11 @@ namespace Starfall.Gameplay.Screens
                 var cs = Progression.CaptainServer.Instance.Of(player);
                 int next = Progression.CaptainRules.XpFor(cs.Level + 1);
                 Line(sb, "L", cs.Level.ToString(), Progression.CaptainRules.Title(cs.Level), cs.Xp.ToString(), cs.Level >= Progression.CaptainRules.MaxLevel ? "" : next.ToString(), cs.Points.ToString(), cs.Discovered.Count.ToString());
+                foreach (var f in Ranks.RankRules.Factions)
+                {
+                    int rk = Ranks.RankRules.RankOf(j, f);
+                    Line(sb, "T", "-1", FactionRules.Get(f).Label, rk.ToString(), Ranks.RankRules.Title(f, rk) + $" · reputação {GameplayServer.Instance.Reputation.Get(player, f).Esteem:0}");
+                }
                 for (int i = 0; i < Progression.CaptainRules.TalentCount; i++)
                 {
                     var tl = (Progression.Talent)i;
@@ -325,8 +342,11 @@ namespace Starfall.Gameplay.Screens
                 if (loc != null)
                 {
                     Line(sb, "N", loc.Name, FactionRules.Get(loc.Controller).Label);
-                    foreach (var p in Market.Listing(qs.Context.UniverseSeed, market, loc.Controller, Epoch()))
+                    foreach (var p0 in Market.Listing(qs.Context.UniverseSeed, market, loc.Controller, Epoch()))
+                    {
+                        var p = WithPerk(player, loc.Controller, p0);
                         Line(sb, "M", p.Item.ToString(), Starfall.Explore.ItemDb.Get(p.Item)?.Name ?? "?", p.Buy.ToString(), p.Sell.ToString());
+                    }
                 }
             }
             if (TalkServer.Instance)
@@ -429,9 +449,9 @@ namespace Starfall.Gameplay.Screens
                         break;
                     case "T":
                         GUILayout.BeginHorizontal();
-                        GUILayout.Label($"{r[2]}  {r[3]}/5", body, GUILayout.Width(180));
+                        GUILayout.Label(r[1] == "-1" ? $"{r[2]}  {r[3]}/4" : $"{r[2]}  {r[3]}/5", body, GUILayout.Width(180));
                         GUILayout.Label(r[4], small);
-                        if (GUILayout.Button("+", button, GUILayout.Width(40))) Send("talent\u001f" + r[1]);
+                        if (r[1] != "-1" && GUILayout.Button("+", button, GUILayout.Width(40))) Send("talent\u001f" + r[1]);
                         GUILayout.EndHorizontal();
                         break;
                     case "N":
