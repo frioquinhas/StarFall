@@ -8,7 +8,7 @@ namespace Starfall.Explore
     public sealed class BlasterView
     {
         Transform holder, gun, crystalT, muzzle; Material crystalMat; uint current = uint.MaxValue; BlasterSpec spec;
-        Transform owner; float recoil; Light muzzleLight; float flash; PirateNet pirate;
+        Transform owner; float recoil; Light muzzleLight; float flash; PirateNet pirate; Vector3 posePos = new Vector3(.26f, 1.02f, .22f); Quaternion poseRot = Quaternion.Euler(35, 0, 0);
 
         public Vector3 Muzzle => muzzle ? muzzle.position : owner.position + owner.up * 1.3f + owner.forward * .6f;
 
@@ -96,7 +96,8 @@ namespace Starfall.Explore
             recoil = Mathf.Max(0, recoil - dt * 6);
             // hip: held low at the side; aiming: raised to the shoulder, pointing ahead
             var hip = new Vector3(.26f, 1.02f, .22f); var aim = new Vector3(.22f, 1.38f, .38f);
-            holder.localPosition = Vector3.Lerp(holder.localPosition, aiming ? aim : hip, 1 - Mathf.Exp(-dt * 14)) - Vector3.forward * recoil * .06f;
+            posePos = Vector3.Lerp(posePos, aiming ? aim : hip, 1 - Mathf.Exp(-dt * 14));
+            holder.localPosition = posePos - Vector3.forward * recoil * .06f;
             var aimRot = Quaternion.identity;
             if (aiming && owner && Camera.main)
             {
@@ -104,13 +105,20 @@ namespace Starfall.Explore
                 var local = holder.parent.InverseTransformDirection(Camera.main.transform.forward);
                 aimRot = Quaternion.LookRotation(new Vector3(0, local.y, Mathf.Max(.2f, new Vector2(local.x, local.z).magnitude)));
             }
-            holder.localRotation = Quaternion.Slerp(holder.localRotation, aiming ? aimRot * Quaternion.Euler(-recoil * 12, 0, 0) : Quaternion.Euler(35, 0, 0), 1 - Mathf.Exp(-dt * 14));
+            poseRot = Quaternion.Slerp(poseRot, aiming ? aimRot * Quaternion.Euler(-recoil * 12, 0, 0) : Quaternion.Euler(18, 0, 0), 1 - Mathf.Exp(-dt * 14));
+            holder.localRotation = poseRot;
             // with an animated character, the gun sits in the right hand (orientation still follows the body and the aim)
             var ch = pirate != null ? pirate.Character : null;
             if (ch != null)
             {
                 ch.Aiming = gun != null;   // the pistol idle/aim pose whenever a gun is drawn
-                if (ch.RightHand != null && gun != null) holder.position = ch.RightHand.position - holder.forward * recoil * .06f;
+                if (ch.RightHand != null && gun != null)
+                {
+                    // orient from the visible model (it may face differently from the network root), then sit in the hand
+                    var basis = ch.transform.rotation * Quaternion.Inverse(owner.rotation);
+                    holder.rotation = basis * holder.rotation;
+                    holder.position = ch.RightHand.position - holder.forward * recoil * .06f;
+                }
             }
             if (crystalMat && spec != null) crystalMat.SetColor("_EmissiveColor", Color.Lerp(spec.Bolt, new Color(1f, .35f, .1f), heat01 * heat01) * (1.2f + heat01 * 3f));
             flash = Mathf.Max(0, flash - dt * 14);
