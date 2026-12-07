@@ -92,24 +92,42 @@ Shader "Starfall/Ocean"
         float day = saturate(dot(up, sun) * 4.0 + 0.15);
 
         float ndv = saturate(dot(n, v));
-        float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+        float fres = 0.1 + 0.9 * pow(1.0 - ndv, 4.0);                           // a touch more reflective than real water: painterly
         float3 r = reflect(-v, n);
         float rUp = saturate(dot(r, up));
-        float3 sky = lerp(_Sky.rgb * 1.25, _Sky.rgb * 0.8, sqrt(rUp));          // brighter, paler toward the horizon
+        float3 horizon = lerp(_Sky.rgb, float3(1.0, 0.95, 0.88), 0.55) * 1.5;
+        float3 sky = lerp(horizon, _Sky.rgb * 0.75, pow(rUp, 0.6));            // pale bright horizon, deeper blue overhead
+
+        // water depth from the scene behind (the sea floor sits just under the surface; it rises at the shore)
+        float depth = LoadCameraDepth(uint2(i.positionCS.xy));
+        float under = 50.0;
+        #if UNITY_REVERSED_Z
+        if (depth > 0.0000001)
+        #else
+        if (depth < 0.9999999)
+        #endif
+        {
+            PositionInputs pin = GetPositionInput(i.positionCS.xy, _ScreenSize.zw, depth, UNITY_MATRIX_I_VP, UNITY_MATRIX_V);
+            under = max(0.0, (length(pin.positionWS) - dist) * max(ndv, 0.05));
+        }
+        float shore = 1.0 - saturate(under / 0.24);
         float spec = pow(saturate(dot(r, sun)), 600.0) * 60.0 + pow(saturate(dot(r, sun)), 40.0) * 0.6;
         float3 sunLight = _SunCol.rgb * saturate(dot(up, sun));
 
-        float3 body = _Deep.rgb * (sunLight / 3.14159 + _Sky.rgb * 0.35);
+        float3 body = _Deep.rgb * (sunLight * 0.45 + _Sky.rgb * 0.6);
+        body = lerp(body, _Shallow.rgb * (sunLight * 0.35 + _Sky.rgb * 0.4), shore * 0.7);   // turquoise shallows
         float through = saturate(i.crest * 1.2 + 0.2) * pow(saturate(dot(-v, sun) * 0.5 + 0.5), 2.0);
         body += _Shallow.rgb * through * sunLight * 0.12;                        // light through the wave tops
 
         float foamNoise = sin(dot(g, float3(37.0, 41.0, 43.0)) + _Time.y * 0.7);   // from the wave field itself, so it never jumps
         float foam = saturate((i.crest - (0.55 - _Rough * 0.25)) * 3.0) * saturate(foamNoise * 0.5 + 0.7);
         float3 col = lerp(body, sky * day + 0.02, fres) + _SunCol.rgb * spec * day;
-        col = lerp(col, (sunLight / 3.14159 + _Sky.rgb * 0.5) * 0.85, foam * 0.8);
+        float shoreFoam = smoothstep(0.55, 0.95, shore) * saturate(foamNoise * 0.5 + 0.75);
+        foam = max(foam, shoreFoam);
+        col = lerp(col, (sunLight * 0.3 + _Sky.rgb * 0.5) * 0.9, foam * 0.85);
 
         float edge = 1.0 - smoothstep(_Fade * 0.7, _Fade, i.patchR);          // melt into the painted sea far away
-        float a = lerp(0.88, 1.0, fres) * edge;
+        float a = lerp(0.9, 1.0, fres) * edge * lerp(1.0, 0.75, shore * (1.0 - foam));
         return float4(col, a);
     }
     ENDHLSL
