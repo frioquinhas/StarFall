@@ -375,7 +375,8 @@ namespace Starfall.Net
             if (U && U.Ready)
                 foreach (var b in U.Bodies)
                 {
-                    var d = pos - b.Center; float dist = d.magnitude, min = b.Radius * (b.IsStar ? 1.3f : 1f) + Model.Scale * 2.2f;
+                    if (b.IsStar) continue;   // the star is not a floor: the server tears the ship apart on contact
+                    var d = pos - b.Center; float dist = d.magnitude, min = b.Radius + Model.Scale * 2.2f;
                     if (dist >= min) continue;
                     var n = d / dist; pos = b.Center + n * min;
                     float vn = Vector3.Dot(vel, n);
@@ -387,7 +388,71 @@ namespace Starfall.Net
                         transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.FromToRotation(up, n) * transform.rotation, dt * 2);
                     }
                 }
+            if (U && U.Ready) CollideSolids(ref pos, dt, U);
             transform.position = pos;
+        }
+
+        // ---------- collisions with other ships and the port ----------
+        // Each hull is three spheres along its keel (bow, middle, stern). The owner of each ship resolves its own side.
+        public void HullSpheres(Vector3 at, Quaternion rot, Vector3[] centres, out float radius)
+        {
+            float s = Model != null ? Model.Scale : 1f;
+            radius = 2.0f * s;
+            for (int i = 0; i < 3; i++) centres[i] = at + rot * new Vector3(0, -.3f * s, (i - 1) * 4.2f * s);
+        }
+
+        readonly Vector3[] mine = new Vector3[3], theirs = new Vector3[3];
+        float lastBump;
+
+        void CollideSolids(ref Vector3 pos, float dt, Universe U)
+        {
+            if (Model == null) return;
+            HullSpheres(pos, transform.rotation, mine, out float myR);
+            float impact = 0;
+            foreach (var o in All)
+            {
+                if (o == this || o.Model == null || !o.IsSpawned || o.Docked || (Docked && o == DockMother) || o.DockMother == this) continue;
+                if ((o.transform.position - pos).sqrMagnitude > (Model.Radius + o.Model.Radius) * (Model.Radius + o.Model.Radius)) continue;
+                o.HullSpheres(o.transform.position, o.transform.rotation, theirs, out float oR);
+                for (int i = 0; i < 3; i++)
+                    for (int j = 0; j < 3; j++)
+                    {
+                        var d = mine[i] - theirs[j]; float dist = d.magnitude, min = myR + oR;
+                        if (dist >= min) continue;
+                        var n = dist > 1e-3f ? d / dist : transform.up;
+                        // lighter ships get pushed more
+                        float share = Model.Scale / (Model.Scale + o.Model.Scale); share = 1 - share;
+                        var push = n * ((min - dist) * Mathf.Clamp(share * 2f, .3f, 1f));
+                        pos += push; for (int k = 0; k < 3; k++) mine[k] += push;
+                        var rel = vel - o.Velocity; float vn = Vector3.Dot(rel, n);
+                        if (vn < 0) { vel -= n * vn * 1.35f; impact = Mathf.Max(impact, -vn); ang *= .5f; }
+                    }
+            }
+            var port = U.Port;
+            if (port != null)
+                for (int i = 0; i < 3; i++)
+                {
+                    var c = mine[i];
+                    if (!port.PushOut(ref c, myR, out var n)) continue;
+                    var push = c - mine[i]; pos += push; for (int k = 0; k < 3; k++) mine[k] += push;
+                    float vn = Vector3.Dot(vel, n);
+                    if (vn < 0) { vel -= n * vn * 1.4f; impact = Mathf.Max(impact, -vn); ang *= .5f; }
+                }
+            if (impact > 12f && Time.time - lastBump > .5f)
+            {
+                lastBump = Time.time;
+                if (LocalPiloting) Hud.Toast(impact > 40f ? "Embate violento! O casco sofreu danos." : "Raspaste no casco.");
+                CollisionDamageRpc(impact);
+            }
+        }
+
+        [Rpc(SendTo.Server)]
+        void CollisionDamageRpc(float impactSpeed, RpcParams rpc = default)
+        {
+            if (rpc.Receive.SenderClientId != OwnerClientId || Info == null) return;
+            float dmg = Mathf.Clamp((impactSpeed - 12f) * .6f, 0, Info.Hull * .6f);
+            if (dmg <= 0) return;
+            Hull.Value = Mathf.Max(0, Hull.Value - dmg); lastHit = Time.time;
         }
 
         void AnimateFlames()
