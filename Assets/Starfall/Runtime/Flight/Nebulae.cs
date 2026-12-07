@@ -176,7 +176,7 @@ namespace Starfall.Flight
                 var col = c.ColorAt(dn) * r.Range(.75f, 1.15f) * light * (c.Dust ? .2f : .3f);
                 col.a = Mathf.Lerp(.95f, .25f, dn);   // dense hearts dim what lies behind them
                 if (facing > .55f && dn > .55f) col = Color.Lerp(col, c.Core * .6f, .35f);   // hot rim on the star side
-                list.Add(new SpriteDef { Pos = L(wp), Size = R * r.Range(.06f, .17f) * (c.Dust ? .7f : 1f), Color = col, Rotation = r.Range(0, 6.28f), Cell = r.Int(0, 3) });
+                list.Add(new SpriteDef { Pos = L(wp), Size = R * r.Range(.1f, .26f) * (c.Dust ? .7f : 1f), Color = col * .75f, Rotation = r.Range(0, 6.28f), Cell = r.Int(0, 3) });
             }
             var puffMat = SpriteKit.Material(atlas, Color.white, 1f, .55f); SpriteKit.Fade(puffMat, .3f, 1.1f);
             SpriteKit.Renderer(c.Anchor, "Nuvens", SpriteKit.Build(list), puffMat);
@@ -278,13 +278,14 @@ namespace Starfall.Flight
             }
 
             // fog
-            fogWeight = snap ? Mathf.Clamp01(k * 1.3f) : Mathf.MoveTowards(fogWeight, Mathf.Clamp01(k * 1.3f), dt * .8f);
+            float wantFog = Mathf.Clamp01(k * (current != null && current.Dust ? .6f : 1.3f));
+            fogWeight = snap ? wantFog : Mathf.MoveTowards(fogWeight, wantFog, dt * .8f);
             fogVolume.enabled = fogWeight > .002f; fogVolume.weight = fogWeight;
             if (current != null)
             {
                 var fc = (current.Dust ? new Color(.16f, .12f, .32f) * .25f : SpriteKit.Saturate(Color.Lerp(current.Rim, current.Mid, .35f), 1.3f) * .07f) * (1 + flash * 6f);
                 fog.color.value = fc;
-                fog.albedo.value = Color.Lerp(current.Core, Color.white, .3f);
+                fog.albedo.value = current.Dust ? new Color(.35f, .3f, .45f) : Color.Lerp(current.Core, Color.white, .3f);
                 fog.meanFreePath.value = current.Dust ? 16000f : Mathf.Lerp(10000f, 3500f, k);
             }
 
