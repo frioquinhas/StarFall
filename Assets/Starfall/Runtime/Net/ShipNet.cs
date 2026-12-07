@@ -57,19 +57,25 @@ namespace Starfall.Net
         Vector3 vel, ang; Vector2 stick; float thrust; float lastRecv;
         float[] reload; float lastHit;
 
+        // NGO 2.x drops NetworkVariable writes made before Spawn, so the server keeps the
+        // initial values here and applies them in OnNetworkSpawn.
+        bool hasPending; ShipSpec pendingSpec; ShipState pendingState; float pendingHull;
+        ulong pendingDock; byte pendingSlot;
+
         public void InitServer(ShipSpec spec, Vector3 pos, Quaternion rot)
         {
-            Spec.Value = spec;
-            Hull.Value = SystemGenerator.Classes[(ShipClass)spec.Class].Hull;
-            State.Value = new ShipState { Pos = pos, Rot = rot };
+            hasPending = true;
+            pendingSpec = spec;
+            pendingHull = SystemGenerator.Classes[(ShipClass)spec.Class].Hull;
+            pendingState = new ShipState { Pos = pos, Rot = rot };
             transform.SetPositionAndRotation(pos, rot);
         }
 
         /// <summary>Server, before Spawn: hang this boat from a davit of its mother ship.</summary>
         public void InitDockedServer(ShipNet mother, int slot)
         {
-            DockedTo.Value = mother.NetworkObjectId; DockSlot.Value = (byte)slot;
-            if (TryDockPose(mother, slot, out var p, out var r)) { State.Value = new ShipState { Pos = p, Rot = r, Vel = mother.Velocity }; transform.SetPositionAndRotation(p, r); }
+            pendingDock = mother.NetworkObjectId; pendingSlot = (byte)slot;
+            if (TryDockPose(mother, slot, out var p, out var r)) { pendingState = new ShipState { Pos = p, Rot = r, Vel = mother.Velocity }; transform.SetPositionAndRotation(p, r); }
         }
 
         public static bool TryDockPose(ShipNet mother, int slot, out Vector3 pos, out Quaternion rot)
@@ -113,9 +119,18 @@ namespace Starfall.Net
             return mask;
         }
 
+        /// <summary>Server only: raised just before a ship is torn apart (flew into the star).</summary>
+        public static event System.Action<ShipNet> ServerShipDestroyed;
+
         public override void OnNetworkSpawn()
         {
             All.Add(this);
+            if (IsServer && hasPending)
+            {
+                hasPending = false;
+                Spec.Value = pendingSpec; Hull.Value = pendingHull; State.Value = pendingState;
+                if (pendingDock != 0) { DockedTo.Value = pendingDock; DockSlot.Value = pendingSlot; }
+            }
             var s = Spec.Value;
             Info = SystemGenerator.Classes[(ShipClass)s.Class];
             Model = Application.isBatchMode ? ShipBuilder.Layout((ShipClass)s.Class) : ShipBuilder.Build((ShipClass)s.Class, (Faction)s.Faction, s.Paint);
@@ -232,6 +247,24 @@ namespace Starfall.Net
         {
             // a boat whose mother is gone floats free
             if (DockedTo.Value != 0 && DockMother == null) DockedTo.Value = 0;
+            // the star: heat strips the hull, touching it tears the ship apart
+            var U = Universe.Instance;
+            if (U != null && U.Ready && DockedTo.Value == 0)
+            {
+                if (U.InsideStar(transform.position, Info != null ? Info.Scale * 8f : 4f))
+                {
+                    if (Pilot.Value != NoPilot) ReleaseHelmServer();
+                    ServerShipDestroyed?.Invoke(this);
+                    NetworkObject.Despawn(true);
+                    return;
+                }
+                float heat = U.HeatAt(transform.position);
+                if (heat > 0 && Info != null)
+                {
+                    Hull.Value = Mathf.Max(0, Hull.Value - dt * heat * heat * Info.Hull * .2f);
+                    lastHit = Time.time;
+                }
+            }
             // crews patch the hull slowly once the shooting stops
             if (Info != null && Hull.Value < Info.Hull && Time.time - lastHit > 10f)
                 Hull.Value = Hull.Value <= 0.01f ? (Time.time - lastHit > 30f ? Info.Hull * .3f : 0) : Mathf.Min(Info.Hull, Hull.Value + dt * .02f * Info.Hull);

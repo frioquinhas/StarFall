@@ -35,6 +35,20 @@ namespace Starfall.World
 
         void Awake() { Instance = this; }
 
+        /// <summary>The star of this system (null before the system is built).</summary>
+        public Body Star => Bodies.Find(b => b.IsStar);
+        /// <summary>Heat zone around the star: starts at this many star radii from its centre.</summary>
+        public const float HeatZone = 3f;
+        /// <summary>0 outside the heat zone, rising to 1 at the star's surface (above 1 inside it).</summary>
+        public float HeatAt(Vector3 p)
+        {
+            var s = Star; if (s == null) return 0;
+            float d = Vector3.Distance(p, s.Center) / s.Radius;
+            if (d >= HeatZone) return 0;
+            return d <= 1 ? 1 + (1 - d) : (HeatZone - d) / (HeatZone - 1);
+        }
+        public bool InsideStar(Vector3 p, float margin = 0) { var s = Star; return s != null && Vector3.Distance(p, s.Center) < s.Radius + margin; }
+
         public Vector3 HomeSpawn(int i)
         {
             var home = Bodies.Find(b => b.Planet != null && b.Planet.Index == Sys.HomePlanet);

@@ -178,7 +178,7 @@ namespace Starfall
         void OnServerStarted()
         {
             var u = Instantiate(universePrefab);
-            u.GetComponent<UniverseSync>().Seed.Value = new FixedString64Bytes(seed);
+            u.GetComponent<UniverseSync>().PendingSeed = seed;
             u.GetComponent<NetworkObject>().Spawn();
             // free ships moored near the home world: anyone can walk up and take the helm
             var sys = universe.Sys;
@@ -200,15 +200,37 @@ namespace Starfall
         /// <summary>Server only: raised when a player receives their starter ship, so gameplay systems can register ownership.</summary>
         public static event System.Action<ShipNet, ulong> StarterShipGranted;
 
+        // each player's own corvette, so a respawn puts them back aboard it
+        readonly System.Collections.Generic.Dictionary<ulong, ShipNet> homeShips = new();
+
         void OnClientConnected(ulong clientId)
         {
             if (!nm.IsServer) return;
-            // every pirate starts aboard a corvette of their own, moored by the home world
+            GiveStarterShip(clientId);
+        }
+
+        /// <summary>Server: put a dead (or lost) pirate back aboard their own ship, far from the star. A new ship if theirs is gone.</summary>
+        public void RespawnServer(ulong clientId)
+        {
+            if (!nm.IsServer || !nm.ConnectedClients.TryGetValue(clientId, out var cl) || !cl.PlayerObject) return;
+            if (homeShips.TryGetValue(clientId, out var own) && own != null && own.IsSpawned && universe.HeatAt(own.transform.position) <= 0)
+            {
+                if (own.Pilot.Value != ShipNet.NoPilot && own.Pilot.Value != clientId) { GiveStarterShip(clientId); return; }
+                cl.PlayerObject.GetComponent<PirateNet>().StartAboardRpc(own.NetworkObjectId);
+                return;
+            }
+            GiveStarterShip(clientId);
+        }
+
+        void GiveStarterShip(ulong clientId)
+        {
+            // every pirate starts aboard a corvette of their own, moored by the home world, far from the star
             var pos = universe.HomeSpawn(shipsGiven);
             var home = universe.Bodies.Find(b => b.Planet != null && b.Planet.Index == universe.Sys.HomePlanet);
             var rot = Quaternion.LookRotation(pos - home.Center, Vector3.up) * Quaternion.Euler(0, 90, 0);
             var ship = SpawnShip(new ShipSpec { Class = (byte)ShipClass.Corveta, Faction = (byte)Faction.Livre, Paint = (int)(clientId * 7919 + 13), Name = Fs32(StarterNames[shipsGiven % StarterNames.Length]) }, pos, rot);
             shipsGiven++;
+            homeShips[clientId] = ship;
             StarterShipGranted?.Invoke(ship, clientId);
             foreach (var boat in SpawnBoats(ship)) StarterShipGranted?.Invoke(boat, clientId);
             var player = nm.ConnectedClients[clientId].PlayerObject;

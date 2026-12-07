@@ -41,7 +41,12 @@ namespace Starfall.Net
         public int CannonIndex => cannon;
         public float CannonReload => Mathf.Max(0, cannonReady - Time.time);
         Quaternion spaceFrame = Quaternion.identity; bool onPort;
-        bool started;
+        bool started; float waitSince = -1;
+        // health: only the star's heat hurts for now. Owner-simulated like the rest of the pirate.
+        public const float MaxHealth = 100f;
+        float health = MaxHealth; float lastHeatToast;
+        public float Health => health;
+        public float Heat { get; private set; }
 
         public override void OnNetworkSpawn()
         {
@@ -72,7 +77,7 @@ namespace Starfall.Net
             {
                 ship = s; mode = PirateMode.Deck; pos = s.Model.BoardLocal; vel = Vector3.zero; facing = Quaternion.Euler(0, 180, 0);
                 if (CameraRig.Instance) CameraRig.Instance.Yaw = 180;
-                started = true;
+                started = true; health = MaxHealth; waitSince = -1;
             }
         }
 
@@ -86,7 +91,19 @@ namespace Starfall.Net
         void OwnerTick(float dt)
         {
             var U = Universe.Instance;
-            if (!started || U == null || !U.Ready) { WriteState(0); return; }
+            if (!started || U == null || !U.Ready)
+            {
+                // never wait at the world origin: that is the middle of the star
+                if (U != null && U.Ready)
+                {
+                    mode = PirateMode.Free; ship = null; pos = U.HomeSpawn(0) + Vector3.up * 40f; vel = Vector3.zero;
+                    transform.SetPositionAndRotation(pos, facing);
+                    if (waitSince < 0) waitSince = Time.time;
+                    else if (Time.time - waitSince > 4f) { waitSince = Time.time; RespawnRpc(); }
+                }
+                WriteState(0); return;
+            }
+            if (HeatTick(dt, U)) return;
             if (ship == null && mode != PirateMode.Free) { EnterFree(transform.position, Vector3.zero); }
             switch (mode)
             {
@@ -320,6 +337,26 @@ namespace Starfall.Net
             }
             return best;
         }
+
+        // the star cooks anyone who flies too close; returns true if the pirate just died
+        bool HeatTick(float dt, Universe U)
+        {
+            Heat = U.HeatAt(transform.position);
+            if (Heat <= 0) { health = Mathf.Min(MaxHealth, health + dt * 4f); return false; }
+            health -= dt * Heat * Heat * 35f;
+            if (Time.time - lastHeatToast > 6f) { lastHeatToast = Time.time; Hud.Toast("Calor da estrela! Afasta-te antes que te queimes."); }
+            if (health > 0) return false;
+            Hud.Toast(U.InsideStar(transform.position) ? "Mergulhaste na estrela e ardeste. Voltas a acordar a bordo do teu navio." : "Morreste queimado pelo calor da estrela. Voltas a acordar a bordo do teu navio.");
+            if (mode == PirateMode.Helm && ship) ship.LeaveHelmRpc();
+            started = false; health = MaxHealth; Heat = 0; ship = null; mode = PirateMode.Free; pendingHelm = null;
+            waitSince = Time.time;
+            RespawnRpc();
+            return true;
+        }
+
+        /// <summary>Owner asks to be put back aboard their own ship (after dying, or if the start message got lost).</summary>
+        [Rpc(SendTo.Server)]
+        void RespawnRpc(RpcParams rpc = default) { StarfallGame.Instance?.RespawnServer(rpc.Receive.SenderClientId); }
 
         void EnterFree(Vector3 worldPos, Vector3 worldVel)
         {

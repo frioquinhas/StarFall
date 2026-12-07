@@ -131,6 +131,8 @@ namespace Starfall.UI
                              me.Grounded && me.StandingOn != null ? $"Em terra em <b>{me.StandingOn.Name}</b> · gravidade {me.StandingOn.SurfaceG / 9.8f:0.00} g" : $"No espaço com o jetpack · {where}";
                     break;
             }
+            if (me.Health < PirateNet.MaxHealth - .5f) status += $"\nVida {Mathf.CeilToInt(me.Health)}/{Mathf.RoundToInt(PirateNet.MaxHealth)}";
+            if (me.Heat > 0) status += $"  <color=#ff7a3a><b>CALOR {Mathf.RoundToInt(Mathf.Min(me.Heat, 2f) * 50)}%</b> · afasta-te da estrela!</color>";
             statusText.text = status; statusText.supportRichText = true;
             promptText.text = me.Prompt();
             if (crosshair) crosshair.enabled = me.Mode == PirateMode.Cannon;
