@@ -90,12 +90,28 @@ namespace Starfall
                 Debug.LogError("[Starfall] Faltam os prefabs de rede. No editor, usa o menu Starfall > Preparar projeto.");
                 return;
             }
+            // Prefabs made by the setup menu can end up with GlobalObjectIdHash = 0 (NGO only fills it in when the
+            // asset is re-validated), and NGO refuses to spawn those. Give each a stable id from its name.
+            foreach (var p in new[] { piratePrefab, shipPrefab, universePrefab }) EnsurePrefabId(p);
             nm.NetworkConfig.PlayerPrefab = piratePrefab;
             nm.AddNetworkPrefab(shipPrefab);
             nm.AddNetworkPrefab(universePrefab);
             nm.OnServerStarted += OnServerStarted;
             nm.OnClientConnectedCallback += OnClientConnected;
             nm.OnClientDisconnectCallback += OnClientDisconnected;
+        }
+
+        static readonly System.Reflection.FieldInfo GlobalIdField = typeof(NetworkObject).GetField("GlobalObjectIdHash", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+        static void EnsurePrefabId(GameObject prefab)
+        {
+            var no = prefab.GetComponent<NetworkObject>();
+            if (no == null || GlobalIdField == null) return;
+            if ((uint)GlobalIdField.GetValue(no) != 0) return;
+            // FNV-1a of a fixed key: identical on every machine running this build
+            uint h = 2166136261; foreach (char c in "Starfall/Prefabs/" + prefab.name) { h ^= c; h *= 16777619; }
+            if (h == 0) h = 1;
+            GlobalIdField.SetValue(no, h);
+            Debug.Log($"[Starfall] Prefab de rede {prefab.name}: id {h} atribuído (estava a 0).");
         }
 
         static string Clean(string s)
