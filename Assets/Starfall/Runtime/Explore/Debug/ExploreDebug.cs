@@ -1,7 +1,7 @@
 // Editor-only test hook for unattended screenshot runs. While playing in the editor it reads
 // <project>/AutoTest/explore.txt; once the pirate is aboard it runs the commands once per id:
 //   id <text>                 run once per new id
-//   land <PoiType> [dist]     walk-in position dist metres south of the nearest POI of that type on the home world
+//   land <PoiType> [dist] [PlanetType]  walk-in position dist metres south of the nearest POI of that type on the home world
 //   fire <n>                  fire n shots toward the POI centre
 //   give <BlasterType> <Rarity>  add and equip a blaster
 //   throw                     lob an ether grenade toward the POI centre
@@ -9,6 +9,7 @@
 // Nothing here runs in builds.
 #if UNITY_EDITOR
 using System.IO;
+using Starfall.Gen;
 using Starfall.Net;
 using Starfall.UI;
 using Starfall.World;
@@ -61,6 +62,12 @@ namespace Starfall.Explore
                     float dist = p.Length > 2 ? float.Parse(p[2], System.Globalization.CultureInfo.InvariantCulture) : 20;
                     body = U.Bodies.Find(b => b.Planet != null && b.Planet.Index == U.Sys.HomePlanet);
                     if (body == null || !CreatureGen.Landable(body.Planet)) body = U.Bodies.Find(b => b.Planet != null && CreatureGen.Landable(b.Planet));
+                    if (p.Length > 3)   // optional planet type, e.g. "land Ruinas 30 Verdejante"
+                    {
+                        var want = (PlanetType)System.Enum.Parse(typeof(PlanetType), p[3]);
+                        var typed = U.Bodies.Find(b => b.Planet != null && b.Planet.Type == want && CreatureGen.Landable(b.Planet));
+                        if (typed != null) body = typed; else Debug.LogWarning("[Starfall] Explore test: no " + want + " world in this system");
+                    }
                     PoiCache.Reset(U.Sys.Seed);
                     // the most sunlit POI of that type, so screenshots are taken in daylight
                     int n = PoiGen.CellsPerFace(body.Radius); Poi best = null; float bestSun = -2;

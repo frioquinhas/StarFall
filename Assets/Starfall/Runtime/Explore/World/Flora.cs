@@ -13,8 +13,8 @@ namespace Starfall.Explore
 {
     public static class Flora
     {
-        sealed class Kind { public Mesh Mesh; public Material Mat, Mat2; public float Density, MinS, MaxS, Range, Solid; public bool Upright = true, Tilt; public float Sink; }
-        sealed class Batch { public Kind K; public readonly List<Matrix4x4> Local = new(); public Matrix4x4[] World = new Matrix4x4[0]; }
+        sealed class Kind { public Mesh Mesh, Far; public Material Mat, Mat2; public float Density, MinS, MaxS, Range, Solid, LodDist = 1e9f; public bool Upright = true, Tilt; public float Sink; }
+        sealed class Batch { public Kind K; public readonly List<Matrix4x4> Local = new(), LocalFar = new(); public Matrix4x4[] World = new Matrix4x4[0], WorldFar = new Matrix4x4[0]; }
 
         static readonly Dictionary<PlanetType, List<Kind>> kinds = new();
         static readonly List<Batch> batches = new();
@@ -37,19 +37,36 @@ namespace Starfall.Explore
             void K(Mesh m, Material mat, float density, float minS, float maxS, float range, float solid = 0, bool tilt = false, float sink = .1f, Material top = null)
                 => list.Add(new Kind { Mesh = m, Mat = Inst(mat), Mat2 = top ? Inst(top) : null, Density = density, MinS = minS, MaxS = maxS, Range = range, Solid = solid, Tilt = tilt, Sink = sink });
             var stalkMat = ExploreArt.Plain(new Color(.85f, .8f, .72f), .3f);
+            var warmBark = ExploreArt.Plain(new Color(.36f, .25f, .16f), .15f);
+            // a near mesh plus a cheap far mesh swapped in past lodDist
+            void KL(Mesh near, Mesh far, float lodDist, Material mat, float density, float minS, float maxS, float range, float solid, Material top)
+            { K(near, mat, density, minS, maxS, range, solid, false, .1f, top); var last = list[list.Count - 1]; last.Far = far; last.LodDist = lodDist; }
 
             K(ExploreArt.Rock(11, .4f), stone, .004f, .6f, 2.2f, 380, .45f);
             K(ExploreArt.Rock(12, .25f), stone, .02f, .15f, .5f, 90);
             switch (t)
             {
                 case PlanetType.Verdejante:
-                    K(Tree(1, false), bark, .0035f, 5f, 10f, 420, .04f, false, .1f, Leaf(new Color(.2f, .38f, .14f)));
-                    K(Tree(2, true), bark, .0015f, 6f, 12f, 420, .04f, false, .1f, Leaf(new Color(.16f, .3f, .14f)));
-                    K(Grass(1), Leaf(new Color(.3f, .5f, .18f)), .45f, .5f, 1.1f, 55, 0, true);
-                    K(Bulbs(), ExploreArt.Glowing(new Color(1f, .9f, .5f), new Color(1f, .8f, .3f), 1.2f), .01f, .4f, .9f, 110);
+                {
+                    // the painterly forest: big leaf-card broadleaves and pines, shrubs, ferns, flowers, red toadstools, thick grass
+                    var leafA = ExploreArt.Foliage(new Color(.36f, .62f, .2f), ExploreArt.Leaf.Cluster);
+                    var leafB = ExploreArt.Foliage(new Color(.26f, .52f, .18f), ExploreArt.Leaf.Cluster);
+                    var needles = ExploreArt.Foliage(new Color(.18f, .4f, .2f), ExploreArt.Leaf.Needles);
+                    KL(BroadTree(1, false), BroadTree(1, true), 110, warmBark, .0032f, 9f, 17f, 450, .05f, leafA);
+                    KL(BroadTree(2, false), BroadTree(2, true), 110, warmBark, .0026f, 7f, 14f, 450, .05f, leafB);
+                    KL(PineTree(1, false), PineTree(1, true), 110, warmBark, .0035f, 9f, 18f, 450, .035f, needles);
+                    K(Bush(1), ExploreArt.Foliage(new Color(.3f, .55f, .2f), ExploreArt.Leaf.Cluster), .02f, .8f, 2f, 140, 0, false, .15f);
+                    K(Fern(1), ExploreArt.Foliage(new Color(.3f, .56f, .18f), ExploreArt.Leaf.Frond), .05f, .7f, 1.6f, 70, 0, true, .05f);
+                    K(Flowers(1), ExploreArt.Foliage(Color.white, ExploreArt.Leaf.Flower, new Color(1f, .55f, .7f)), .015f, .6f, 1.1f, 60, 0, true, 0);
+                    K(Flowers(2), ExploreArt.Foliage(Color.white, ExploreArt.Leaf.Flower, new Color(1f, .85f, .3f)), .015f, .6f, 1.1f, 60, 0, true, 0);
+                    K(Mushroom(2), stalkMat, .004f, .25f, .6f, 60, 0, false, .05f, ExploreArt.Plain(new Color(.8f, .12f, .08f), .45f));
+                    K(Grass(1), Leaf(new Color(.38f, .6f, .2f)), .5f, .5f, 1.2f, 60, 0, true);
+                    K(Bulbs(), ExploreArt.Glowing(new Color(1f, .9f, .5f), new Color(1f, .8f, .3f), 1.2f), .004f, .4f, .9f, 110);
                     break;
+                }
                 case PlanetType.Oceanico:
-                    K(Tree(3, false), bark, .002f, 4f, 8f, 400, .04f, false, .1f, Leaf(new Color(.16f, .42f, .32f)));
+                    KL(BroadTree(3, false), BroadTree(3, true), 110, warmBark, .0025f, 6f, 12f, 420, .05f, ExploreArt.Foliage(new Color(.2f, .55f, .4f), ExploreArt.Leaf.Cluster));
+                    K(Fern(2), ExploreArt.Foliage(new Color(.22f, .55f, .4f), ExploreArt.Leaf.Frond), .03f, .8f, 1.8f, 70, 0, true, .05f);
                     K(Grass(2), Leaf(new Color(.2f, .48f, .38f)), .35f, .6f, 1.4f, 55, 0, true);
                     K(Fan(), ExploreArt.Glowing(new Color(.1f, .42f, .48f), new Color(.2f, .9f, 1f), .2f), .004f, .8f, 2.2f, 160, 0, true);
                     break;
@@ -66,7 +83,7 @@ namespace Starfall.Explore
                     break;
                 case PlanetType.Gelado:
                     K(Spike(), ExploreArt.Glowing(new Color(.75f, .9f, 1f), new Color(.4f, .75f, 1f), .25f), .006f, 1.5f, 6f, 420, .15f, true);
-                    K(Tree(4, true), bark, .0012f, 5f, 9f, 400, .04f, false, .1f, Leaf(new Color(.18f, .28f, .26f)));
+                    KL(PineTree(2, false), PineTree(2, true), 110, warmBark, .0025f, 7f, 14f, 420, .035f, ExploreArt.Foliage(new Color(.3f, .42f, .4f), ExploreArt.Leaf.Needles));
                     break;
                 case PlanetType.Vulcanico:
                     K(ExploreArt.Rock(14, .6f), ExploreArt.Glowing(new Color(.15f, .12f, .12f), new Color(1f, .35f, .08f), .25f), .005f, 2f, 6f, 420, .4f, false, .3f);
@@ -117,6 +134,135 @@ namespace Starfall.Explore
                     parts.Add((ExploreArt.Rock(20 + v * 11 + i, .12f), M(new Vector3(Mathf.Cos(a) * rad, y, Mathf.Sin(a) * rad), new Vector3(r.Range(-20, 20), r.Range(0, 360), 0), new Vector3(s, s * .8f, s))));
                 }
             return TwoPart(trunk, Combine(parts.ToArray()));
+        }
+
+        // ---------------- stylized foliage from leaf cards ----------------
+        /// <summary>Adds one leaf card centred at c, facing roughly 'face', with vertex normals bent outward from 'from' (soft, painterly crown shading).</summary>
+        static void Card(MeshBuilder b, Vector3 c, Vector3 face, float w, float h, float spin, Vector3 from, float droop = 0)
+        {
+            face = face.normalized;
+            var side = Vector3.Cross(Mathf.Abs(face.y) > .95f ? Vector3.forward : Vector3.up, face).normalized;
+            var up = Vector3.Cross(face, side);
+            var q = Quaternion.AngleAxis(spin, face); side = q * side; up = q * up;
+            up = (up - face * droop).normalized;
+            int i0 = b.V.Count;
+            var p = new[] { c - side * w * .5f - up * h * .5f, c + side * w * .5f - up * h * .5f, c + side * w * .5f + up * h * .5f, c - side * w * .5f + up * h * .5f };
+            var uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
+            for (int k = 0; k < 4; k++) { b.V.Add(p[k]); b.UV.Add(uv[k]); b.N.Add(((p[k] - from).normalized + Vector3.up * .35f).normalized); }
+            b.I.Add(i0); b.I.Add(i0 + 2); b.I.Add(i0 + 1); b.I.Add(i0); b.I.Add(i0 + 3); b.I.Add(i0 + 2);
+        }
+
+        /// <summary>A crown of leaf cards spread over a few overlapping blobs.</summary>
+        static Mesh CardCrown((Vector3 c, float r)[] blobs, int perBlob, float size, uint seed)
+        {
+            var r = new Rng(seed); var b = new MeshBuilder();
+            foreach (var (c, rad) in blobs)
+                for (int i = 0; i < perBlob; i++)
+                {
+                    var d = Random3(r); if (d.y < -.55f) d.y = -d.y * .5f;   // fewer cards underneath
+                    var at = c + d.normalized * rad * Mathf.Lerp(.55f, 1f, Mathf.Sqrt(r.Next()));
+                    Card(b, at, (d.normalized + r.Range(-.4f, .4f) * Vector3.up).normalized, size * r.Range(.8f, 1.25f), size * r.Range(.8f, 1.25f), r.Range(0, 360), c);
+                }
+            return b.ToMesh("crown");
+        }
+
+        static Vector3 Random3(Rng r) { Vector3 v; do v = new Vector3(r.Range(-1, 1), r.Range(-1, 1), r.Range(-1, 1)); while (v.sqrMagnitude > 1 || v.sqrMagnitude < .01f); return v; }
+
+        /// <summary>Big stylized broadleaf: a flared, slightly twisting trunk with two limbs, and a billowing crown of leaf cards.</summary>
+        static Mesh BroadTree(int v, bool far)
+        {
+            var r = new Rng((uint)v * 131 + 7);
+            var pts = new List<Vector3>(); float lean = r.Range(-.06f, .06f);
+            for (int i = 0; i <= 8; i++) { float y = i / 8f * .62f; pts.Add(new Vector3(Mathf.Sin(y * 4) * lean, y, Mathf.Cos(y * 3) * lean * .5f)); }
+            var trunk = MeshGen.Tube(pts, .05f, 9);
+            var tv = trunk.vertices; for (int i = 0; i < tv.Length; i++) { float flare = 1 + Mathf.Pow(Mathf.Clamp01(1 - tv[i].y / .12f), 2) * 1.4f; tv[i] = new Vector3(tv[i].x * flare, tv[i].y, tv[i].z * flare); }
+            trunk.vertices = tv; trunk.RecalculateNormals();
+            var parts = new List<(Mesh, Matrix4x4)> { (trunk, Matrix4x4.identity) };
+            var blobs = new List<(Vector3, float)> { (new Vector3(0, .78f, 0), .27f) };
+            for (int i = 0; i < 5; i++)
+            {
+                float a = i * 1.3f + r.Range(-.3f, .3f), rr = r.Range(.18f, .3f);
+                var c = new Vector3(Mathf.Cos(a) * rr, r.Range(.6f, .9f), Mathf.Sin(a) * rr);
+                blobs.Add((c, r.Range(.16f, .22f)));
+                if (i < 2)
+                {
+                    var limb = MeshGen.Tube(new List<Vector3> { new Vector3(0, .45f, 0), Vector3.Lerp(new Vector3(0, .45f, 0), c, .5f) + Vector3.up * .05f, c }, .022f, 6);
+                    parts.Add((limb, Matrix4x4.identity));
+                }
+            }
+            var crown = far ? CardCrown(blobs.ToArray(), 7, .3f, (uint)v + 50) : CardCrown(blobs.ToArray(), 30, .17f, (uint)v + 50);
+            return TwoPart(Combine(parts.ToArray()), crown);
+        }
+
+        /// <summary>A ribbon card following a path (texture v runs base to tip), for boughs and fronds that bend.</summary>
+        static void Ribbon(MeshBuilder b, Vector3[] path, Vector3 across, float width, Vector3 from)
+        {
+            int i0 = b.V.Count; across = across.normalized * width * .5f;
+            for (int k = 0; k < path.Length; k++)
+            {
+                float v = k / (float)(path.Length - 1);
+                var n = ((path[k] - from).normalized + Vector3.up * .5f).normalized;
+                b.V.Add(path[k] - across); b.UV.Add(new Vector2(0, v)); b.N.Add(n);
+                b.V.Add(path[k] + across); b.UV.Add(new Vector2(1, v)); b.N.Add(n);
+            }
+            for (int k = 0; k < path.Length - 1; k++)
+            {
+                int a = i0 + k * 2;
+                b.I.Add(a); b.I.Add(a + 2); b.I.Add(a + 1); b.I.Add(a + 1); b.I.Add(a + 2); b.I.Add(a + 3);
+            }
+        }
+
+        /// <summary>Stylized pine: a straight trunk with tiers of drooping needle boughs, wide at the bottom.</summary>
+        static Mesh PineTree(int v, bool far)
+        {
+            var r = new Rng((uint)v * 71 + 5);
+            var trunk = MeshGen.Cylinder(.012f, .035f, 1f, 8);
+            var b = new MeshBuilder(); int tiers = far ? 4 : 8;
+            for (int t = 0; t < tiers; t++)
+            {
+                float k = t / (float)(tiers - 1), y = Mathf.Lerp(.2f, .95f, k), len = Mathf.Lerp(.36f, .08f, k);
+                int boughs = far ? 5 : Mathf.Max(5, 10 - t);
+                for (int i = 0; i < boughs; i++)
+                {
+                    float a = (i + r.Range(0, .5f) + t * .37f) / boughs * Mathf.PI * 2;
+                    var outDir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)); var side = Vector3.Cross(Vector3.up, outDir);
+                    var root = new Vector3(0, y, 0);
+                    var path = new[] { root, root + outDir * len * .5f + Vector3.up * len * .05f, root + outDir * len - Vector3.up * len * (.3f + r.Range(0, .15f)) };
+                    Ribbon(b, path, side + Vector3.up * .15f, len * (far ? .9f : .7f), root + Vector3.up * .05f);
+                    if (!far) Ribbon(b, path, side * .4f + Vector3.up, len * .5f, root + Vector3.up * .05f);   // crossed card for volume
+                }
+            }
+            return TwoPart(Combine((trunk, M(new Vector3(0, .5f, 0), Vector3.zero, Vector3.one))), b.ToMesh("pine"));
+        }
+
+        /// <summary>Round shrub of leaf cards sitting on the ground.</summary>
+        static Mesh Bush(int v) => CardCrown(new[] { (new Vector3(0, .35f, 0), .38f), (new Vector3(.28f, .25f, .1f), .26f), (new Vector3(-.25f, .22f, -.12f), .24f) }, 18, .3f, (uint)v * 13 + 2);
+
+        /// <summary>Fern: fronds arching out from one crown.</summary>
+        static Mesh Fern(int v)
+        {
+            var r = new Rng((uint)v * 19 + 11); var b = new MeshBuilder(); int n = 9;
+            for (int i = 0; i < n; i++)
+            {
+                float a = (i + r.Range(-.2f, .2f)) / n * Mathf.PI * 2, rise = r.Range(.35f, .6f), reach = r.Range(.45f, .6f);
+                var outDir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)); var side = Vector3.Cross(Vector3.up, outDir);
+                var path = new[] { Vector3.zero, outDir * reach * .25f + Vector3.up * rise * .7f, outDir * reach * .65f + Vector3.up * rise, outDir * reach + Vector3.up * rise * .55f };
+                Ribbon(b, path, side + Vector3.up * .2f, .22f, Vector3.down * .2f);
+            }
+            return b.ToMesh("fern");
+        }
+
+        /// <summary>A clump of small blossoms on short stems.</summary>
+        static Mesh Flowers(int v)
+        {
+            var r = new Rng((uint)v * 29 + 3); var b = new MeshBuilder();
+            for (int i = 0; i < 4; i++)
+            {
+                var at = new Vector3(r.Range(-.25f, .25f), r.Range(.18f, .35f), r.Range(-.25f, .25f));
+                Card(b, at, (Vector3.up + Random3(r) * .5f).normalized, .26f, .26f, r.Range(0, 360), at - Vector3.up);
+                Card(b, at, (Random3(r) + Vector3.up * .2f).normalized, .22f, .22f, r.Range(0, 360), at - Vector3.up);
+            }
+            return b.ToMesh("flowers");
         }
 
         static Mesh Mushroom(int v)
@@ -241,12 +387,13 @@ namespace Starfall.Explore
                         bool blocked = false; foreach (var (c, rr) in poiCentres) if ((c - g).sqrMagnitude < rr * rr) { blocked = true; break; }
                         if (blocked) continue;
                         var rot = Quaternion.LookRotation(Vector3.ProjectOnPlane(north, d).normalized, d) * Quaternion.Euler(tx, yaw, 0);
-                        batches[ki].Local.Add(Matrix4x4.TRS(g - d * (k.Sink * sc), rot, Vector3.one * sc));
+                        var trs = Matrix4x4.TRS(g - d * (k.Sink * sc), rot, Vector3.one * sc);
+                        if (k.Far != null && (g - ground).sqrMagnitude > k.LodDist * k.LodDist) batches[ki].LocalFar.Add(trs); else batches[ki].Local.Add(trs);
                         if (k.Solid > 0 && dist < 120) solids.Add((g, k.Solid * sc));
                     }
                 }
             }
-            foreach (var bt in batches) bt.World = new Matrix4x4[bt.Local.Count];
+            foreach (var bt in batches) { bt.World = new Matrix4x4[bt.Local.Count]; bt.WorldFar = new Matrix4x4[bt.LocalFar.Count]; }
         }
 
         static void Draw()
@@ -255,14 +402,20 @@ namespace Starfall.Explore
             var l2w = body.T.localToWorldMatrix;
             foreach (var bt in batches)
             {
-                int n = bt.Local.Count; if (n == 0) continue;
-                for (int i = 0; i < n; i++) bt.World[i] = l2w * bt.Local[i];
-                for (int sub = 0; sub < bt.K.Mesh.subMeshCount; sub++)
-                {
-                    var mat = sub == 1 && bt.K.Mat2 ? bt.K.Mat2 : bt.K.Mat;
-                    var rp = new RenderParams(mat) { shadowCastingMode = bt.K.Range > 100 ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off, receiveShadows = true };
-                    for (int s = 0; s < n; s += 1023) Graphics.RenderMeshInstanced(rp, bt.K.Mesh, sub, bt.World, Mathf.Min(1023, n - s), s);
-                }
+                DrawSet(bt.K, bt.K.Mesh, bt.Local, bt.World, l2w, bt.K.Range > 100);
+                if (bt.K.Far != null) DrawSet(bt.K, bt.K.Far, bt.LocalFar, bt.WorldFar, l2w, false);   // far trees: no shadow cost
+            }
+        }
+
+        static void DrawSet(Kind k, Mesh mesh, List<Matrix4x4> local, Matrix4x4[] world, Matrix4x4 l2w, bool shadows)
+        {
+            int n = local.Count; if (n == 0 || world.Length < n) return;
+            for (int i = 0; i < n; i++) world[i] = l2w * local[i];
+            for (int sub = 0; sub < mesh.subMeshCount; sub++)
+            {
+                var mat = sub == 1 && k.Mat2 ? k.Mat2 : k.Mat;
+                var rp = new RenderParams(mat) { shadowCastingMode = shadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off, receiveShadows = true };
+                for (int s = 0; s < n; s += 1023) Graphics.RenderMeshInstanced(rp, mesh, sub, world, Mathf.Min(1023, n - s), s);
             }
         }
     }
