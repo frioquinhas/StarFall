@@ -109,7 +109,13 @@ namespace Starfall.Explore
             if (conifer)
                 for (int i = 0; i < 4; i++) parts.Add((MeshGen.Cylinder(.01f, .26f - i * .05f, .28f, 9), M(new Vector3(0, .38f + i * .16f, 0), Vector3.zero, Vector3.one)));
             else
-                for (int i = 0; i < 6; i++) parts.Add((ExploreArt.Rock(20 + v * 7 + i, .3f), M(new Vector3(r.Range(-.16f, .16f), .62f + r.Range(-.05f, .15f), r.Range(-.16f, .16f)), new Vector3(0, r.Range(0, 360), 0), Vector3.one * r.Range(.22f, .36f))));
+                // a soft dome of overlapping leaf clumps: a big core, then smaller clumps around and on top
+                for (int i = 0; i < 11; i++)
+                {
+                    float a = i * 2.4f + r.Range(-.3f, .3f), rad = i == 0 ? 0 : r.Range(.12f, .24f), y = i == 0 ? .7f : .62f + r.Range(0, .2f) + (.24f - rad) * .5f;
+                    float s = i == 0 ? .42f : r.Range(.2f, .3f);
+                    parts.Add((ExploreArt.Rock(20 + v * 11 + i, .12f), M(new Vector3(Mathf.Cos(a) * rad, y, Mathf.Sin(a) * rad), new Vector3(r.Range(-20, 20), r.Range(0, 360), 0), new Vector3(s, s * .8f, s))));
+                }
             return TwoPart(trunk, Combine(parts.ToArray()));
         }
 
