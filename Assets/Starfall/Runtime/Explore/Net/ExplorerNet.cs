@@ -131,6 +131,13 @@ namespace Starfall.Explore
                     Inv.Take(slot, 1);
                     return;
                 default:
+                    if (st.Id == ItemDb.MapaRasgado && ExploreWorld.Instance != null)
+                    {
+                        bool ok = ExploreWorld.Instance.RevealTreasure(out var msg);
+                        Hud.Toast(msg);
+                        if (ok) { Inv.Take(slot, 1); Sfx.Play(Sfx.Clip.Loot, transform.position, .6f, .8f); ExploreHud.ToggleInventory(false); }
+                        return;
+                    }
                     Hud.Toast($"{st.Name}: {d.Desc} Vale {st.UnitValue} dobrões no porto.");
                     return;
             }

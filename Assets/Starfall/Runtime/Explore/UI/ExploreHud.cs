@@ -180,7 +180,7 @@ namespace Starfall.Explore
                 else
                 {
                     body += d.Kind == ItemKind.Reliquia ? $"Relíquia de uma civilização desaparecida. Os colecionadores do porto pagam bem.\n\nValor {st.UnitValue:N0} dobrões" : $"{d.Desc}\n\nPeso {d.Weight:0.0} kg · Valor {st.UnitValue:N0} dobrões cada";
-                    useBtn.GetComponentInChildren<Text>().text = d.Kind == ItemKind.Consumivel ? "Usar" : "Examinar";
+                    useBtn.GetComponentInChildren<Text>().text = d.Kind == ItemKind.Consumivel ? "Usar" : st.Id == ItemDb.MapaRasgado ? "Seguir o mapa" : "Examinar";
                 }
                 invDetail.text = body; useBtn.gameObject.SetActive(true); dropBtn.gameObject.SetActive(true);
             }

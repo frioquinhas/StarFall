@@ -129,7 +129,7 @@ namespace Starfall.Explore
             var key = "starfall.found." + PoiCache.Seed + "." + StarfallGame.PlayerName;
             if (discoveredKey != key)
             {
-                discoveredKey = key; discovered.Clear();
+                discoveredKey = key; discovered.Clear(); LoadMap();
                 foreach (var s in PlayerPrefs.GetString(key, "").Split(',')) if (ulong.TryParse(s, out var id)) discovered.Add(id);
             }
             var local = currentBody.T.InverseTransformPoint(me.transform.position);
@@ -159,6 +159,13 @@ namespace Starfall.Explore
                 string label = known || d < 250 ? $"{icon} {p.Name}\n{d:0} m" : $"{icon} sinal desconhecido\n{d:0} m";
                 var col = p.Type == PoiType.Covil || p.Type == PoiType.Acampamento ? new Color(1f, .5f, .4f) : known ? new Color(.75f, .72f, .65f) : new Color(.5f, .95f, .85f);
                 yield return (b.T.TransformPoint(at + at.normalized * (p.Radius * .5f + 6)), label, col);
+            }
+            // a treasure map being followed
+            if (mapPlanet == b.Planet.Index && !opened.Contains(mapBox))
+            {
+                float md = Vector3.Angle(local, mapDir) * Mathf.Deg2Rad * b.Radius;
+                string dist = md > 1000 ? (md / 1000f).ToString("0.0") + " km" : md.ToString("0") + " m";
+                if (md > 12) yield return (b.T.TransformPoint(mapDir * (SurfaceQuery.At(b, mapDir) + 25)), "✕ Tesouro do mapa\n" + dist, new Color(1f, .82f, .3f));
             }
             // the colossus lair is always on the map while you walk its world
             var lair = PoiGen.LairDir(PoiCache.Seed, b.Planet.Index);
@@ -211,8 +218,48 @@ namespace Starfall.Explore
             return null;
         }
 
+        // ---------------- treasure maps ----------------
+        int mapPlanet = -1; Vector3 mapDir; ulong mapBox; string mapName;
+        string MapKey => "starfall.map." + PoiCache.Seed + "." + StarfallGame.PlayerName;
+
+        void LoadMap()
+        {
+            mapPlanet = -1;
+            var p = PlayerPrefs.GetString(MapKey, "").Split(':');
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            if (p.Length == 6 && int.TryParse(p[0], out var pl) && ulong.TryParse(p[4], out var box)
+                && float.TryParse(p[1], System.Globalization.NumberStyles.Float, ic, out var x) && float.TryParse(p[2], System.Globalization.NumberStyles.Float, ic, out var y) && float.TryParse(p[3], System.Globalization.NumberStyles.Float, ic, out var z))
+            { mapPlanet = pl; mapDir = new Vector3(x, y, z); mapBox = box; mapName = p[5]; }
+        }
+
+        /// <summary>Reads a torn star map: marks the nearest unopened buried cache on this world. False if there is none.</summary>
+        public bool RevealTreasure(out string msg)
+        {
+            var me = PirateNet.Local;
+            if (currentBody == null || me == null) { msg = "O mapa mostra a costa de um mundo. Lê-o à superfície de um planeta."; return false; }
+            var b = currentBody; var local = b.T.InverseTransformPoint(me.transform.position).normalized;
+            int n = PoiGen.CellsPerFace(b.Radius);
+            Poi best = null; ContainerSpot bestBox = null; float bestD = float.MaxValue;
+            for (int f = 0; f < 6; f++) for (int i = 0; i < n; i++) for (int j = 0; j < n; j++)
+                foreach (var poi in PoiCache.Cell(b, new CellKey(f, i, j)))
+                {
+                    if (poi.Type != PoiType.Esconderijo || poi.Containers.Count == 0) continue;
+                    var box = poi.Containers[0]; if (opened.Contains(box.Id) || box.Id == mapBox) continue;
+                    float d = Vector3.Angle(local, poi.Dir) * Mathf.Deg2Rad * b.Radius;
+                    if (d < 150 || d >= bestD) continue;
+                    bestD = d; best = poi; bestBox = box;
+                }
+            if (best == null) { msg = "O mapa não corresponde a nada neste mundo. Guarda-o para outro."; return false; }
+            mapPlanet = b.Planet.Index; mapDir = best.Dir; mapBox = bestBox.Id; mapName = b.Planet.Name;
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            PlayerPrefs.SetString(MapKey, string.Join(":", mapPlanet, mapDir.x.ToString(ic), mapDir.y.ToString(ic), mapDir.z.ToString(ic), mapBox, mapName.Replace(":", " "))); PlayerPrefs.Save();
+            msg = $"As linhas do mapa batem com este mundo! Um X marca um tesouro enterrado a {bestD / 1000f:0.0} km.";
+            return true;
+        }
+
         public void MarkOpened(ulong id)
         {
+            if (id == mapBox && mapPlanet >= 0) { mapPlanet = -1; PlayerPrefs.DeleteKey(MapKey); ExploreHud.Discover("Tesouro do mapa", "O X não mentia. Alguém escondeu isto há muito tempo."); }
             opened.Add(id);
             foreach (var v in views.Values) foreach (var c in v.Boxes) if (c && c.Id == id) c.SetOpened();
             foreach (var c in carcasses.Values) if (c && c.CarcassId == id) c.MarkLooted();
