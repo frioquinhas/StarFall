@@ -238,10 +238,10 @@ namespace Starfall.Explore
             var me = PirateNet.Local;
             if (currentBody == null || me == null) { msg = "O mapa mostra a costa de um mundo. Lê-o à superfície de um planeta."; return false; }
             var b = currentBody; var local = b.T.InverseTransformPoint(me.transform.position).normalized;
-            int n = PoiGen.CellsPerFace(b.Radius);
             Poi best = null; ContainerSpot bestBox = null; float bestD = float.MaxValue;
-            for (int f = 0; f < 6; f++) for (int i = 0; i < n; i++) for (int j = 0; j < n; j++)
-                foreach (var poi in PoiCache.Cell(b, new CellKey(f, i, j)))
+            // only cells within a few km: real-scale worlds have thousands of cells
+            foreach (var cellKey in PoiGen.CellsAround(local, b.Radius, Mathf.Min(4000f, b.Radius * 1.5f)))
+                foreach (var poi in PoiCache.Cell(b, cellKey))
                 {
                     if (poi.Type != PoiType.Esconderijo || poi.Containers.Count == 0) continue;
                     var box = poi.Containers[0]; if (opened.Contains(box.Id) || box.Id == mapBox) continue;
