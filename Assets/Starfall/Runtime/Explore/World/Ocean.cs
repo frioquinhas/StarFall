@@ -10,7 +10,7 @@ namespace Starfall.Explore
 {
     public sealed class Ocean : MonoBehaviour
     {
-        const float PatchRadius = 9000f, MaxAltitude = 20000f, Lift = .25f;
+        const float PatchRadius = 9000f, MaxAltitude = 20000f, Lift = 0f;
         Material mat; MeshRenderer mr; Light sun; float sunSearchAt; Body meshFor;
         MeshFilter mf; Vector3 refL = new(float.NaN, 0, 0); readonly float[] ph0 = new float[8];
         // must match WD/WL in Ocean.shader
