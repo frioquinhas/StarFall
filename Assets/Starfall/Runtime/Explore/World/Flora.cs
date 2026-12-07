@@ -440,6 +440,8 @@ namespace Starfall.Explore
                 }
             }
             foreach (var bt in batches) { bt.World = new Matrix4x4[bt.Local.Count]; bt.WorldFar = new Matrix4x4[bt.LocalFar.Count]; }
+            if (Application.isEditor && shaftSpots.Count > 0 && Universe.Instance != null)
+                Debug.Log($"[Starfall] Flora: {shaftSpots.Count} sun shafts, sun elevation {Vector3.Dot(local.normalized, Universe.Instance.SunwardLocal(b)):0.00}");
         }
 
         static void Draw()
