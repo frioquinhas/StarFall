@@ -52,9 +52,15 @@ namespace Starfall.Art
                 else if (t.name == "hand_l") LeftHand = t;
                 else if (t.name == "Head") Head = t;
             }
-            var anim = GetComponent<Animator>() ?? gameObject.AddComponent<Animator>();
+            // clips (Anims.fbx) are rooted at the armature ("root/pelvis/..."), while a character's armature sits
+            // under the model root next to its meshes, so the Animator lives on the Armature child.
+            var rig = AnimRoot(transform);
+            if (rig != transform) { var top = GetComponent<Animator>(); if (top) top.enabled = false; }
+            var anim = rig.GetComponent<Animator>();
+            if (!anim) anim = rig.gameObject.AddComponent<Animator>();
+            anim.avatar = null;
             anim.applyRootMotion = false;
-            anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;   // skinned meshes are siblings of the rig, so visibility culling would freeze it
             graph = PlayableGraph.Create(name + " anim");
             graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
             var output = AnimationPlayableOutput.Create(graph, "out", anim);
@@ -72,6 +78,13 @@ namespace Starfall.Art
             output.SetSourcePlayable(mixer);
             graph.Play();
             Play("Idle_Loop", 0);
+        }
+
+        /// <summary>The transform clip paths are relative to: the "Armature" child when present.</summary>
+        public static Transform AnimRoot(Transform model)
+        {
+            var a = model.Find("Armature");
+            return a ? a : model;
         }
 
         void OnDestroy() { if (graph.IsValid()) graph.Destroy(); }
