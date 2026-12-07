@@ -85,6 +85,37 @@ namespace Starfall.Explore
                     Debug.Log($"[Starfall] Explore test: landed by {best.Name} ({type}) on {body.Name}");
                     break;
                 }
+                case "sea":   // stand at the water's edge on the home world's day side, facing out to sea
+                {
+                    body = U.Bodies.Find(b => b.Planet != null && b.Planet.Index == U.Sys.HomePlanet);
+                    if (body == null || !PlanetTerrain.Has(body)) { Debug.LogWarning("[Starfall] Explore test: no sea world"); return; }
+                    var sunL = U.SunwardLocal(body); Vector3 seaDir = Vector3.zero, shore = Vector3.zero;
+                    var side = Vector3.Cross(sunL, Vector3.up); if (side.sqrMagnitude < .01f) side = Vector3.Cross(sunL, Vector3.right); side.Normalize();
+                    for (int k = 0; k < 4000 && shore == Vector3.zero; k++)
+                    {
+                        var axis = Quaternion.AngleAxis(k * 137.5f, sunL) * side;
+                        var dsea = Quaternion.AngleAxis(1.2f * Mathf.Sqrt(k), axis) * sunL;
+                        if (!PlanetTerrain.IsSea(body, dsea)) continue;
+                        // walk toward land along a few headings; the last sea point before land is the shore
+                        for (int hd = 0; hd < 8 && shore == Vector3.zero; hd++)
+                        {
+                            var head = Quaternion.AngleAxis(hd * 45f, dsea) * Vector3.Cross(dsea, axis).normalized;
+                            for (int st = 1; st < 60; st++)
+                            {
+                                var dd = Quaternion.AngleAxis(st * 20f / body.Radius * Mathf.Rad2Deg, Vector3.Cross(dsea, head)) * dsea;
+                                if (!PlanetTerrain.IsSea(body, dd)) { shore = dd; seaDir = dsea; break; }
+                            }
+                        }
+                    }
+                    if (shore == Vector3.zero) { Debug.LogWarning("[Starfall] Explore test: no shore found"); return; }
+                    var standL = shore * (PlanetTerrain.Height(body, shore) + .1f);
+                    var w = body.T.TransformPoint(standL);
+                    target = body.T.TransformPoint(seaDir * body.Radius);
+                    me.Teleport(w, target - w);
+                    var rig = CameraRig.Instance; if (rig) { rig.Yaw = 0; rig.Pitch = 8; }
+                    Debug.Log($"[Starfall] Explore test: at the shore on {body.Name}");
+                    break;
+                }
                 case "give":
                 {
                     var t = (BlasterType)System.Enum.Parse(typeof(BlasterType), p[1]); var r = (Rarity)System.Enum.Parse(typeof(Rarity), p[2]);

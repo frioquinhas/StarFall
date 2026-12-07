@@ -1,11 +1,16 @@
-// Rim-lit atmosphere shell for HDRP: brightest at the limb, lit on the sun side, additive.
+// Planet atmosphere for HDRP: one shell (R * 1.07) that ray-marches light scattering through the air.
+//  - from space: a glowing blue limb, haze over the day side, a warm terminator, dark night side
+//  - from inside: the day sky (zenith colour, bright hazy horizon, sun glow, red/orange sunsets)
+//  - aerial perspective: distant terrain fades into the air colour (scene depth limits each ray)
+// Back faces with ZTest Always, so it covers the screen both outside and inside the shell; the scene depth
+// tells each ray where it hits ground. The planet radius is derived from the shell (shell = 1.07 R).
 Shader "Starfall/Atmosphere"
 {
     Properties
     {
-        _Color ("Color", Color) = (0.45, 0.72, 1, 1)
+        _Color ("Scattering colour", Color) = (0.45, 0.72, 1, 1)
         _Intensity ("Intensity", Float) = 1.6
-        _Power ("Rim power", Float) = 2.2
+        _Power ("Unused", Float) = 2.2
         _SunDir ("Direction to sun (world)", Vector) = (1, 0, 0, 0)
     }
     HLSLINCLUDE
@@ -20,26 +25,87 @@ Shader "Starfall/Atmosphere"
     float4 _SunDir;
     CBUFFER_END
 
-    struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; };
-    struct Varyings { float4 positionCS : SV_POSITION; float3 positionRWS : TEXCOORD0; float3 normalWS : TEXCOORD1; };
+    struct Attributes { float3 positionOS : POSITION; };
+    struct Varyings
+    {
+        float4 positionCS : SV_POSITION;
+        float3 positionRWS : TEXCOORD0;
+        float3 centreRWS : TEXCOORD1;
+        float shellR : TEXCOORD2;
+    };
 
     Varyings Vert(Attributes v)
     {
         Varyings o;
         o.positionRWS = TransformObjectToWorld(v.positionOS);   // camera-relative in HDRP
+        o.centreRWS = TransformObjectToWorld(float3(0, 0, 0));
+        o.shellR = length(o.positionRWS - o.centreRWS);
         o.positionCS = TransformWorldToHClip(o.positionRWS);
-        o.normalWS = TransformObjectToWorldNormal(v.normalOS);
         return o;
+    }
+
+    // entry/exit distances of a ray (origin o, unit dir d) through a sphere of radius r at the origin
+    float2 RaySphere(float3 o, float3 d, float r)
+    {
+        float b = dot(o, d), c = dot(o, o) - r * r, h = b * b - c;
+        if (h < 0) return float2(1e9, -1e9);
+        h = sqrt(h);
+        return float2(-b - h, -b + h);
     }
 
     float4 Frag(Varyings i) : SV_Target
     {
-        float3 n = normalize(i.normalWS);
-        float3 viewDir = normalize(-i.positionRWS);
-        float rim = pow(saturate(1.0 - abs(dot(n, viewDir))), _Power);
-        float lit = smoothstep(-0.35, 0.6, dot(n, normalize(_SunDir.xyz)));
-        float3 col = _Color.rgb * rim * (lit * 1.6 + 0.03) * _Intensity;
-        return float4(col, 1);
+        // work in units of the atmosphere's thickness, so numbers stay small on 50 km worlds
+        float Ra = i.shellR, Rp = Ra / 1.07, Hs = Ra - Rp;
+        float ra = Ra / Hs, rp = Rp / Hs;
+        float3 o = -i.centreRWS / Hs;                 // camera (origin in RWS) relative to the planet centre
+        float3 d = normalize(i.positionRWS);
+        float2 ta = RaySphere(o, d, ra);
+        if (ta.y <= 0) discard;
+        float t0 = max(ta.x, 0), t1 = ta.y;
+        float2 tp = RaySphere(o, d, rp * 0.998);
+        if (tp.x > 0) t1 = min(t1, tp.x);
+        // the scene: terrain, ships, trees end the ray where they are
+        float depth = LoadCameraDepth(uint2(i.positionCS.xy));
+        #if UNITY_REVERSED_Z
+        bool sky = depth <= 0.0000001;
+        #else
+        bool sky = depth >= 0.9999999;
+        #endif
+        if (!sky)
+        {
+            PositionInputs pin = GetPositionInput(i.positionCS.xy, _ScreenSize.zw, depth, UNITY_MATRIX_I_VP, UNITY_MATRIX_V);
+            t1 = min(t1, length(pin.positionWS) / Hs);
+        }
+        if (t1 <= t0) discard;
+
+        float3 sun = normalize(_SunDir.xyz);
+        float3 beta = _Color.rgb / max(max(_Color.r, _Color.g), max(_Color.b, 0.05)) + 0.05;   // what the air scatters most
+        const int N = 16;
+        float ds = (t1 - t0) / N;
+        float3 odView = 0, sum = 0;
+        [loop] for (int k = 0; k < N; k++)
+        {
+            float t = t0 + (k + 0.5) * ds;
+            float3 p = o + d * t;
+            float r = length(p);
+            float h = saturate(r - rp);                                   // 0 at the ground, 1 at the top of the air
+            float rho = exp(-h * 4.0) * (1.0 - smoothstep(0.85, 1.0, h));
+            odView += beta * rho * ds;
+            float mu = dot(p / r, sun);
+            float muH = -sqrt(saturate(1.0 - (rp * rp) / (r * r)));      // below this the planet hides the sun
+            float lit = saturate((mu - muH) * 8.0);
+            float odSun = 0.25 * exp(-h * 4.0) / (max(mu, 0.0) + 0.1);    // slant path to the sun through the air above
+            float3 tsun = exp(-beta * odSun);                             // long paths lose blue: orange sunsets
+            sum += rho * tsun * exp(-odView) * lit * ds;
+        }
+        float cosT = dot(d, sun);
+        float rayleigh = 0.75 * (1.0 + cosT * cosT);
+        float g = 0.8, mie = 0.05 * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosT, 1e-3), 1.5);
+        float3 col = (beta * rayleigh + float3(1.0, 0.9, 0.75) * mie) * sum * (4.0 * _Intensity);
+        float3 trans = exp(-odView);
+        float alpha = dot(trans, float3(0.3333, 0.3333, 0.3334));
+        return float4(col, alpha);
     }
     ENDHLSL
 
@@ -50,9 +116,10 @@ Shader "Starfall/Atmosphere"
         {
             Name "Atmosphere"
             Tags { "LightMode" = "SRPDefaultUnlit" }
-            Blend One One
+            Blend One SrcAlpha
             ZWrite Off
-            Cull Back
+            ZTest Always
+            Cull Front
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
