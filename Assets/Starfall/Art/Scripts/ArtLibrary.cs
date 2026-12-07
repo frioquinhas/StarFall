@@ -82,6 +82,8 @@ namespace Starfall.Art
         {
             var go = Spawn("Characters/" + kind, parent, Faction.Livre);
             if (go == null) return null;
+            // the Quaternius rig faces -Z after import; turn it so the character looks along the parent's +Z (Unity forward)
+            go.transform.localRotation = Quaternion.Euler(0, 180, 0);
             var ca = go.AddComponent<CharacterArt>();
             ca.Init();
             return ca;
