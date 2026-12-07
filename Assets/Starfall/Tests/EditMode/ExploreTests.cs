@@ -81,6 +81,23 @@ namespace Starfall.Tests
         }
 
         [Test]
+        public void EveryWorldHasMineableVeins()
+        {
+            var p = Planet("veios", out float R);
+            int veins = 0;
+            foreach (var poi in PoiGen.Cell("veios", p, R, new CellKey(0, 0, 0)))
+                foreach (var c in poi.Containers)
+                    if (c.Kind == ContainerKind.Veio)
+                    {
+                        veins++;
+                        Assert.IsTrue(c.Dig); Assert.IsNotNull(ItemDb.Get(c.Yield));
+                        var loot = LootGen.Vein(c.Id, c.Yield, c.Tier);
+                        Assert.AreEqual(c.Yield, loot[0].Id); Assert.Greater(loot[0].Count, 0);
+                    }
+            Assert.GreaterOrEqual(veins, 2);
+        }
+
+        [Test]
         public void BlasterSeedKeepsTypeAndRarity()
         {
             foreach (BlasterType t in System.Enum.GetValues(typeof(BlasterType)))

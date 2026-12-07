@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace Starfall.Explore
 {
-    public sealed class Lootable { public ulong Id; public string Label; public bool Dig; public Vector3 World; }
+    public sealed class Lootable { public ulong Id; public string Label; public bool Dig, Mine; public Vector3 World; }
 
     public sealed class ExploreWorld : MonoBehaviour
     {
@@ -106,8 +106,9 @@ namespace Starfall.Explore
         void Build(Body body, Poi p)
         {
             var v = new PoiView { Poi = p, Body = body };
-            v.Go = p.Type == PoiType.Manada ? new GameObject("Manada") : PoiBuilder.Build(body, p);
-            if (p.Type == PoiType.Manada) v.Go.transform.SetParent(body.T, false);
+            bool bare = p.Type == PoiType.Manada || p.Type == PoiType.Jazida;
+            v.Go = bare ? new GameObject(p.Type.ToString()) : PoiBuilder.Build(body, p);
+            if (bare) v.Go.transform.SetParent(body.T, false);
             var stone = ExploreArt.Stone(body.Planet.Type);
             foreach (var c in p.Containers)
             {
@@ -174,7 +175,7 @@ namespace Starfall.Explore
                 {
                     if (!c || c.Opened) continue;
                     float d = Vector3.Distance(c.transform.position, world);
-                    if (d < bd) { bd = d; best = new Lootable { Id = c.Id, Label = LootGen.Label(c.Kind) + (c.Tier >= 3 ? " (raro)" : ""), Dig = c.Dig, World = c.transform.position }; }
+                    if (d < bd) { bd = d; best = new Lootable { Id = c.Id, Label = c.Label + (c.Tier >= 3 ? " (raro)" : ""), Dig = c.Dig, Mine = c.Kind == ContainerKind.Veio, World = c.transform.position }; }
                 }
             foreach (var c in carcasses.Values)
             {
@@ -203,6 +204,7 @@ namespace Starfall.Explore
             if (PoiCache.Container(id, out var poi, out var spot))
             {
                 var planet = U.Sys.Planets[poi.Planet];
+                if (spot.Kind == ContainerKind.Veio) return LootGen.Vein(id, spot.Yield, spot.Tier);
                 return LootGen.Roll(id, spot.Kind, spot.Tier, planet.Type, poi.Danger);
             }
             foreach (var c in carcasses.Values) if (c && c.CarcassId == id) return LootGen.Carcass(id, c.S);

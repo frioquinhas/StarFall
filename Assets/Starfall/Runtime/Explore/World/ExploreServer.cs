@@ -54,6 +54,8 @@ namespace Starfall.Explore
         public static event System.Action<CreatureState, ulong> CreatureKilled;
         /// <summary>Server: a container or carcass was opened (id, client id).</summary>
         public static event System.Action<ulong, ulong> ContainerOpened;
+        /// <summary>Server: a resource vein was mined (id, client id).</summary>
+        public static event System.Action<ulong, ulong> VeinMined;
 
         public ExploreServer() { FloatingOrigin.Shifted += OnShift; }
         public void Dispose() { FloatingOrigin.Shifted -= OnShift; }
@@ -63,9 +65,11 @@ namespace Starfall.Explore
         public bool TryOpen(ulong id, ulong client)
         {
             if (Opened.Contains(id)) return false;
-            if (!PoiCache.Container(id, out _, out _) && !Carcasses.ContainsKey(id)) return false;
+            bool known = PoiCache.Container(id, out _, out var spot);
+            if (!known && !Carcasses.ContainsKey(id)) return false;
             Opened.Add(id);
-            ContainerOpened?.Invoke(id, client);
+            if (known && spot.Kind == ContainerKind.Veio) VeinMined?.Invoke(id, client);   // mining is not looting: quests count it apart
+            else ContainerOpened?.Invoke(id, client);
             return true;
         }
 

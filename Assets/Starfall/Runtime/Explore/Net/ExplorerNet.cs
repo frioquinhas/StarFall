@@ -317,8 +317,9 @@ namespace Starfall.Explore
                 bool holding = Input.GetKey(KeyCode.E) && !GameInput.Blocked;
                 if (digId != target.Id) { digId = target.Id; digProgress = 0; }
                 digProgress = holding ? digProgress + dt / 2.5f : Mathf.Max(0, digProgress - dt);
-                ExploreHud.Prompt = holding ? $"A cavar… {Mathf.RoundToInt(digProgress * 100)}%" : $"Mantém E — cavar: {target.Label}";
-                if (holding && Random.value < dt * 4) Sfx.Play(Sfx.Clip.Dig, transform.position, .5f);
+                string verb = target.Mine ? "minerar" : "cavar";
+                ExploreHud.Prompt = holding ? $"A {verb}… {Mathf.RoundToInt(digProgress * 100)}%" : $"Mantém E — {verb}: {target.Label}";
+                if (holding && Random.value < dt * 4) Sfx.Play(target.Mine ? Sfx.Clip.Impact : Sfx.Clip.Dig, transform.position, target.Mine ? .3f : .5f, target.Mine ? Random.Range(1.6f, 2.2f) : 1f);
                 if (digProgress >= 1) { digProgress = 0; OpenRpc(target.Id); }
                 return;
             }
