@@ -75,7 +75,7 @@ namespace Starfall.Flight
                     {
                         float cloud = Mathf.Clamp01(n2.Fbm(d.x * 6f, d.y * 6f, d.z * 6f, 5) * 1.4f + .55f);
                         // unresolved stars: fine grain that reads as countless distant suns
-                        float grain = Mathf.Max(0, n3.Sample(d.x * 420f, d.y * 420f, d.z * 420f)) * .9f + Mathf.Max(0, n3.Sample(d.x * 160f + 9, d.y * 160f, d.z * 160f)) * .5f;
+                        float grain = Mathf.Max(0, n3.Sample(d.x * 420f, d.y * 420f, d.z * 420f)) * .45f + Mathf.Max(0, n3.Sample(d.x * 160f + 9, d.y * 160f, d.z * 160f)) * .35f;
                         float glow = bandK * (.25f + .75f * cloud) * (.6f + grain) * (1 + coreK * 5f) + coreK * .5f * cloud;
                         // dark dust lanes split the band down the middle
                         float lane = 1 - Mathf.Abs(n.Fbm(d.x * 9f + 3, d.y * 9f, d.z * 9f, 4)) * 4f;
@@ -110,7 +110,7 @@ namespace Starfall.Flight
                         var neb = Color.Lerp(p.A, p.B, hue) * (body * .30f + halo * .035f) + p.Rim * (rim * .10f + fil * .05f) * mask;
                         // dark globules eat the light
                         float glob = Mathf.Clamp01(n3.Fbm(qx * 1.7f + 4, qy * 1.7f, qz * 1.7f, 4) * 3f - .2f) * mask;
-                        col = (col + neb * p.Gain) * (1 - glob * .6f);
+                        col = (col + SpriteKit.Saturate(neb, 1.35f) * p.Gain) * (1 - glob * .6f);
                     }
 
                     // faint large-scale colour so empty space is not flat black
