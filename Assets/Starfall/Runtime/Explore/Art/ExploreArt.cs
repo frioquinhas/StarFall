@@ -37,6 +37,9 @@ namespace Starfall.Explore
             return t;
         }
 
+        /// <summary>GLSL-style smoothstep (edge0, edge1, x). Mathf.SmoothStep is a lerp(from, to, t) and was misused here, which flattened cracks, spots and the sun-shaft fade.</summary>
+        static float SS(float e0, float e1, float x) { float t = Mathf.Clamp01((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); }
+
         // tileable fbm: sample on a torus so u and v wrap
         static float TF(float u, float v, float scale, int oct = 5, float seed = 0)
         {
@@ -77,13 +80,13 @@ namespace Starfall.Explore
         public static Material Stone(PlanetType t) => Build("stone" + t, () =>
         {
             var tint = StoneTint(t);
-            float H(float u, float v) { float c = TF(u, v, 6, 5); float crack = Mathf.Abs(TF(u, v, 3, 3, 9)); return c * .7f + Mathf.SmoothStep(0, .025f, crack) * .3f; }
+            float H(float u, float v) { float c = TF(u, v, 6, 5); float crack = Mathf.Abs(TF(u, v, 3, 3, 9)); return c * .7f + SS(0, .025f, crack) * .3f; }
             var alb = Tex(256, true, (u, v) =>
             {
                 float n = TF(u, v, 8, 5), crack = Mathf.Abs(TF(u, v, 3, 3, 9)), moss = TF(u, v, 4, 3, 21);
                 float grain = TF(u, v, 32, 2, 5);
                 var c = tint * (.84f + n * .22f + grain * .06f);                          // soft weathering, fine grain
-                c = Color.Lerp(c * .62f, c, Mathf.SmoothStep(0, .022f, crack));          // thin hairline cracks
+                c = Color.Lerp(c * .62f, c, SS(0, .022f, crack));          // thin hairline cracks
                 if (t is PlanetType.Verdejante or PlanetType.Oceanico) c = Color.Lerp(c, new Color(.28f, .4f, .2f), Mathf.Clamp01(moss * 2.5f - .3f) * .6f);
                 if (t == PlanetType.Gelado) c = Color.Lerp(c, Color.white, Mathf.Clamp01(moss * 3f - .2f) * .7f);
                 c.a = 1; return c;
@@ -103,8 +106,8 @@ namespace Starfall.Explore
                 float n = TF(u, v, 10, 3, seed), k;
                 switch (pattern % 3)
                 {
-                    case 0: k = Mathf.SmoothStep(.18f, .26f, TF(u, v, 14, 2, seed + 5)); break;                                   // leopard spots
-                    case 1: k = Mathf.SmoothStep(.35f, .65f, Mathf.Sin(u * Mathf.PI * 2 * 9 + TF(u, v, 4, 2, seed) * 6) * .5f + .5f); break;   // wavy stripes
+                    case 0: k = SS(.18f, .26f, TF(u, v, 14, 2, seed + 5)); break;                                   // leopard spots
+                    case 1: k = SS(.35f, .65f, Mathf.Sin(u * Mathf.PI * 2 * 9 + TF(u, v, 4, 2, seed) * 6) * .5f + .5f); break;   // wavy stripes
                     default: k = Mathf.Clamp01(TF(u, v, 22, 2, seed + 9) * 2.5f + .5f); break;                                    // mottled scales
                 }
                 var c = Color.Lerp(skin, Color.Lerp(skin, accent, .55f) * .8f, k) * (.88f + n * .2f);
@@ -216,7 +219,7 @@ namespace Starfall.Explore
         /// <summary>Stylized warm bark: vertical fibres and furrows with a soft bump, a faint self-light so trunks never go black in crown shade.</summary>
         public static Material Bark(Color tint) => Build($"bark{tint}", () =>
         {
-            float H(float u, float v) { float fib = TF(u * 3, v, 10, 3); float furrow = Mathf.Abs(Mathf.Sin((u * 8 + TF(u, v, 3, 2, 4) * 2) * Mathf.PI)); return fib * .5f + Mathf.SmoothStep(.0f, .5f, furrow) * .5f; }
+            float H(float u, float v) { float fib = TF(u * 3, v, 10, 3); float furrow = Mathf.Abs(Mathf.Sin((u * 8 + TF(u, v, 3, 2, 4) * 2) * Mathf.PI)); return fib * .5f + SS(.0f, .5f, furrow) * .5f; }
             var alb = Tex(256, true, (u, v) =>
             {
                 float h = H(u, v), moss = Mathf.Clamp01(TF(u, v, 5, 3, 31) * 2.2f - .4f);
@@ -235,7 +238,7 @@ namespace Starfall.Explore
         {
             var tex = Tex(64, true, (u, v) =>
             {
-                float across = Mathf.Pow(Mathf.Sin(u * Mathf.PI), 2), ends = Mathf.SmoothStep(0, .25f, v) * Mathf.SmoothStep(1, .55f, v);
+                float across = Mathf.Pow(Mathf.Sin(u * Mathf.PI), 2), ends = SS(0, .25f, v) * SS(1, .55f, v);
                 float streak = .75f + .25f * Mathf.Sin(u * 37 + Mathf.Sin(u * 11) * 3);
                 float k = across * ends * streak; return new Color(k, k, k, k);
             });
@@ -245,7 +248,7 @@ namespace Starfall.Explore
 
         public static Material Wood() => Build("wood", () =>
         {
-            float H(float u, float v) { float plank = Mathf.Repeat(v * 6, 1); float seam = Mathf.SmoothStep(0, .04f, plank) * Mathf.SmoothStep(1, .96f, plank); return seam * .7f + TF(u * 4, v, 10, 3) * .3f; }
+            float H(float u, float v) { float plank = Mathf.Repeat(v * 6, 1); float seam = SS(0, .04f, plank) * SS(1, .96f, plank); return seam * .7f + TF(u * 4, v, 10, 3) * .3f; }
             var alb = Tex(256, true, (u, v) =>
             {
                 float plank = Mathf.Floor(v * 6), grain = Mathf.Sin((u * 40 + TF(u, v, 6, 3) * 8) + plank * 7) * .5f + .5f;
@@ -272,17 +275,17 @@ namespace Starfall.Explore
             {
                 float patch = TF(u, v, 5, 3, 13) * 2.2f + rust - .55f;
                 float streak = TF(u * 6, v * .7f, 6, 2, 31) * 1.6f + rust - .7f;   // tall, thin runs
-                return Mathf.SmoothStep(0, 1, Mathf.Clamp01(Mathf.Max(patch, streak) * 2.5f));
+                return SS(0, 1, Mathf.Clamp01(Mathf.Max(patch, streak) * 2.5f));
             }
             var alb = Tex(128, true, (u, v) =>
             {
-                float n = TF(u, v, 10, 3), r = Rust(u, v), chip = Mathf.SmoothStep(.32f, .38f, TF(u, v, 18, 2, 7));
+                float n = TF(u, v, 10, 3), r = Rust(u, v), chip = SS(.32f, .38f, TF(u, v, 18, 2, 7));
                 var paint = c * (.9f + n * .18f);
                 var col = Color.Lerp(paint, new Color(.55f, .55f, .56f), chip * .6f);
                 col = Color.Lerp(col, Color.Lerp(new Color(.42f, .2f, .09f), new Color(.6f, .32f, .14f), n + .5f), r);
                 col.a = 1; return col;
             });
-            var mask = Tex(128, false, (u, v) => { float r = Rust(u, v), chip = Mathf.SmoothStep(.32f, .38f, TF(u, v, 18, 2, 7)); return new Color(Mathf.Clamp01(chip * .9f + .1f) * (1 - r), 1, 0, .38f - r * .3f); });
+            var mask = Tex(128, false, (u, v) => { float r = Rust(u, v), chip = SS(.32f, .38f, TF(u, v, 18, 2, 7)); return new Color(Mathf.Clamp01(chip * .9f + .1f) * (1 - r), 1, 0, .38f - r * .3f); });
             var m = Mats.Lit(Color.white, .35f, 1, alb); Mats.SetMask(m, mask);
             Normal(m, NormalFrom((u, v) => Mathf.Sin(u * Mathf.PI * 2 * 16) * .5f + TF(u, v, 20, 2) * .15f, 128, 2.5f), .6f);
             return m;
