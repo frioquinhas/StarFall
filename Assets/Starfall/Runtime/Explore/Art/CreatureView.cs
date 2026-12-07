@@ -33,7 +33,8 @@ namespace Starfall.Explore
         void Assemble()
         {
             var r = new Rng(S.LookSeed);
-            var skin = ExploreArt.Plain(S.Skin, .35f); var belly = ExploreArt.Plain(S.Belly, .3f);
+            var skin = S.Plan == BodyPlan.Humanoide ? ExploreArt.Plain(S.Skin, .35f) : ExploreArt.Hide(S.Skin, S.Glow * .5f + S.Belly * .5f, (int)(S.LookSeed % 3));
+            var belly = ExploreArt.Plain(S.Belly, .3f);
             var glow = ExploreArt.Glowing(S.Glow * .6f, S.Glow, S.Boss ? 2.2f : 1.4f);
             var horn = ExploreArt.Bone();
             float sz = S.Size, bulk = S.Bulk;
