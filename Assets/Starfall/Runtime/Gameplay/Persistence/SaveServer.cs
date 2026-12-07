@@ -146,6 +146,7 @@ namespace Starfall.Gameplay.Persistence
             {
                 var roster = CrewServer.Instance.Of(player);
                 roster.Members.Clear();
+                foreach (var m in save.Crew) m.JoinedAt = Math.Min(m.JoinedAt, 0);   // server time restarts with each session
                 roster.Members.AddRange(save.Crew);
                 roster.LastPaidDay = -1;
             }
@@ -165,6 +166,7 @@ namespace Starfall.Gameplay.Persistence
                 if (t != null) return StoryCampaign.Copy(t);
             }
             if (id.StartsWith("rank:") && Ranks.RankServer.Instance) return Ranks.RankServer.Instance.Template(id);
+            if (id.StartsWith(BondRules.Prefix) && CrewServer.Instance) return CrewServer.Instance.BondTemplate(id);
             if (id.StartsWith(Treasure.MapRules.Prefix) && Treasure.MapServer.Instance) return Treasure.MapServer.Instance.Template(id);
             return null;
         }
@@ -218,7 +220,7 @@ namespace Starfall.Gameplay.Persistence
             p.Completed.AddRange(j.Completed);
             foreach (var q in j.Active)
             {
-                if (!q.Id.StartsWith("story:") && !q.Id.StartsWith("side:") && !q.Id.StartsWith("rank:") && !q.Id.StartsWith(Treasure.MapRules.Prefix)) continue;
+                if (!q.Id.StartsWith("story:") && !q.Id.StartsWith("side:") && !q.Id.StartsWith("rank:") && !q.Id.StartsWith(Treasure.MapRules.Prefix) && !q.Id.StartsWith(BondRules.Prefix)) continue;
                 var a = new ActiveSave { Id = q.Id };
                 foreach (var s in q.Steps) { a.StepDone.Add(s.Done); foreach (var o in s.Options) a.Progress.Add(o.Progress); }
                 p.Active.Add(a);
