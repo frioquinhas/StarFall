@@ -20,8 +20,8 @@ TEXM = 2.4           # metres covered by one texture tile
 
 CLASSES = {
     # name: masts [(z, height, sail scale)], guns per side, helm z, castle, style
-    "Galeao": dict(masts=[(-3.8, 9, .82), (-.6, 11.5, 1.0), (3.3, 8, .74)], guns=4, helm=2.2, castle=True, boat=False),
-    "Fragata": dict(masts=[(-3.8, 9, .82), (-.6, 11.5, 1.0), (3.3, 8, .74)], guns=5, helm=2.2, castle=True, boat=False),
+    "Galeao": dict(masts=[(-3.8, 9, .82), (-.6, 11.5, 1.0), (3.3, 8, .74)], guns=4, helm=2.2, castle=True, boat=False, style="merchant"),
+    "Fragata": dict(masts=[(-3.8, 9, .82), (-.6, 11.5, 1.0), (3.3, 8, .74)], guns=5, helm=2.2, castle=True, boat=False, style="navy"),
     "Corveta": dict(masts=[(-3.8, 9, .82), (-.6, 11.5, 1.0), (3.3, 8, .74)], guns=3, helm=2.2, castle=True, boat=False),
     "Chalupa": dict(masts=[(-1.0, 10, 1.0)], guns=1, helm=3.2, castle=False, boat=False),
     "Bote": dict(masts=[(-1.2, 6, .62)], guns=0, helm=4.7, castle=False, boat=True),
@@ -106,10 +106,12 @@ class Ship:
 
     def portholes(self):
         b = self.b
+        rows = (.26, .4) if self.cfg.get("style") == "navy" else (.26,)
         for side in (-1, 1):
+          for ar in rows:
             for k in range(12):
                 t = .16 + k * .055
-                a = .26 if side > 0 else math.pi - .26
+                a = ar if side > 0 else math.pi - ar
                 p = hull_pt(t, a, False, .01)
                 n = (hull_pt(t, a, False, .1) - p).normalized()
                 b.torus(p, n, .085, .022, "SFA_Brass", seg=14, rseg=5)
@@ -561,7 +563,53 @@ class Ship:
             b.tube([hull_pt(.02, math.pi / 2, True), Vector((0, Lift(0) + .25, Zt(0) - .1)), Vector((0, Lift(0) + .6, Zt(0) - .3))], .09, "SFA_DarkWood", seg=8)
             b.sphere(Vector((0, Lift(0) + .65, Zt(0) - .33)), .1, "SFA_Brass", seg=8, rings=5)
         self.rig(); self.markers()
+        style = self.cfg.get("style")
+        if style == "navy": self.spanker()
+        if style == "merchant": self.cargo()
         return self.b
+
+    def spanker(self):
+        """Navy frigates carry a fore-and-aft solar spanker on the mizzen: a sharper, faster silhouette."""
+        b = self.b
+        z, h, sc = self.cfg["masts"][-1]; h *= 1.22; t = Tz(z)
+        gaff_a = Vector((0, Lift(t) + h * .62, z + .1)); gaff_b = gaff_a + Vector((0, .9, 4.2))
+        boom_a = Vector((0, Lift(t) + 1.9, z + .1)); boom_b = boom_a + Vector((0, .2, 4.6))
+        b.cyl(gaff_a, gaff_b, .07, .04, "SFA_Spar", seg=8); b.cyl(boom_a, boom_b, .08, .05, "SFA_Spar", seg=8)
+        def fn(u, v):
+            top = gaff_a.lerp(gaff_b, u); bot = boom_a.lerp(boom_b, u)
+            p = top.lerp(bot, v)
+            bil = math.sin(math.pi * u) * math.sin(math.pi * v) * .5
+            return p + Vector((bil, 0, 0))
+        b.grid(fn, 14, 12, "SFA_SolarSail", double=True, uvfn=lambda u, v: (u, 1 - v))
+        # gilded crown on the stern gallery roof
+        top = 1.71
+        for k in range(7):
+            a = math.pi * k / 6
+            p = Vector((math.cos(a) * 1.1, top + .5, 6.75 + math.sin(a) * .45))
+            b.cyl(p - Vector((0, .5, 0)), p + Vector((0, .25, 0)), .04, .02, "SFA_Brass", seg=6)
+            b.sphere(p + Vector((0, .28, 0)), .06, "SFA_Brass", seg=8, rings=5)
+
+    def cargo(self):
+        """Merchant galleons: cargo lashed under nets on the waist and a big hanging stern lantern."""
+        b = self.b
+        rnd = __import__("random").Random(11)
+        for (x, z) in ((.55, -1.3), (-.55, -1.25), (.5, -.25), (-.55, .2), (0, -1.8)):
+            t = Tz(z); y = Lift(t)
+            for k in range(rnd.randint(1, 3)):
+                s_ = rnd.uniform(.35, .5)
+                b.box(Vector((x + rnd.uniform(-.06, .06), y + s_ / 2 + k * s_, z + rnd.uniform(-.06, .06))), (s_, s_, s_), "SFA_Deck", uv_scale=.8)
+        # net draped over the cargo
+        def net(u, v):
+            z = -2.0 + 2.5 * u; t = Tz(z); x = (v - .5) * 1.7
+            return Vector((x, Lift(t) + 1.15 - .6 * (2 * (v - .5)) ** 2 + .1 * math.sin(u * 9), z))
+        for i in range(11):
+            b.tube([net(i / 10, j / 8) for j in range(9)], .012, "SFA_Rope", seg=3, cap=False)
+        for j in range(9):
+            b.tube([net(i / 10, j / 8) for i in range(11)], .012, "SFA_Rope", seg=3, cap=False)
+        p = Vector((0, 2.9, 7.3))
+        b.cyl(Vector((0, 1.71, 6.6)), p + Vector((0, .5, 0)), .05, .05, "SFA_Iron", seg=6)
+        b.lathe(p, (0, 1, 0), [(-.3, 0), (-.25, .18), (.25, .22), (.35, .12), (.5, 0)], "SFA_Brass", seg=12)
+        b.sphere(p, .14, "SFA_Lantern", seg=12, rings=8)
 
 
 def cannon(out_dir, mats):
