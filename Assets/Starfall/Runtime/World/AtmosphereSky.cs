@@ -12,6 +12,8 @@ namespace Starfall.World
 
         public static AtmosphereSky Create(Transform parent)
         {
+            // the scattering shell (Starfall/Atmosphere) now draws the day sky, haze and sunsets itself
+            var shell = Shader.Find("Starfall/Atmosphere"); if (shell != null && shell.isSupported) return null;
             var sh = Shader.Find("Starfall/SkyDome");
             if (sh == null || !sh.isSupported) return null;
             var go = new GameObject("Céu da atmosfera"); go.transform.SetParent(parent, false);
