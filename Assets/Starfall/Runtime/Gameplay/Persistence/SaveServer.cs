@@ -50,8 +50,9 @@ namespace Starfall.Gameplay.Persistence
         WorldSave loaded;                                        // what was on disk at start
         readonly Dictionary<string, PlayerSave> players = new(); // by nickname, including captains who are offline
         readonly Dictionary<string, string> nickOf = new();      // player id -> nickname
-        double lastSave;
+        double lastSave, lastNow;
         string path;
+        NetworkManager hookedNm;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -173,6 +174,8 @@ namespace Starfall.Gameplay.Persistence
             var qs = QuestServer.Instance;
             if (!qs || qs.Book == null || path == null) return;
             double now = nm.ServerTime.Time;
+            lastNow = now;
+            if (hookedNm != nm) { hookedNm = nm; nm.OnServerStopped += _ => Save(); }   // also save when the host leaves
             if (now - lastSave < SaveEvery) return;
             lastSave = now;
             Save();
@@ -182,10 +185,9 @@ namespace Starfall.Gameplay.Persistence
 
         public void Save()
         {
-            var nm = NetworkManager.Singleton;
             var qs = QuestServer.Instance;
-            if (nm == null || !nm.IsServer || !qs || qs.Book == null || path == null) return;
-            double now = nm.ServerTime.Time;
+            if (!qs || qs.Book == null || path == null || GameplayServer.Instance == null || GameplayServer.Instance.Reputation == null) return;
+            double now = lastNow;
             foreach (var (player, nick) in nickOf) players[nick] = Capture(qs, player, nick);
             var w = new WorldSave { Seed = qs.Context.UniverseSeed, SavedAtUtc = DateTime.UtcNow.ToString("o"), GameTime = now, Galaxy = qs.Sim.Export() };
             foreach (var f in qs.Facts.All)
