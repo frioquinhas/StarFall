@@ -28,6 +28,7 @@ namespace Starfall.Gameplay.Persistence
         public List<StandingSave> Standing = new();
         public List<CrewMember> Crew = new();
         public Progression.CaptainSheet Captain;
+        public Shipyard.YardSheet Yard;
     }
 
     [Serializable]
@@ -149,6 +150,7 @@ namespace Starfall.Gameplay.Persistence
                 roster.LastPaidDay = -1;
             }
             if (save.Captain != null && Progression.CaptainServer.Instance) Progression.CaptainServer.Instance.Sheets[player] = save.Captain;
+            if (save.Yard != null && Shipyard.ShipyardServer.Instance) Shipyard.ShipyardServer.Instance.Sheets[player] = save.Yard;
             GameplayServer.Notify(player, $"Bem-vindo de volta, {nick}. {save.Completed.Count} missões no diário.");
         }
 
@@ -223,6 +225,7 @@ namespace Starfall.Gameplay.Persistence
             foreach (var (f, s) in GameplayServer.Instance.Reputation.All(player)) p.Standing.Add(new StandingSave { Faction = f, Standing = s });
             if (CrewServer.Instance) p.Crew.AddRange(CrewServer.Instance.Of(player).Members);
             if (Progression.CaptainServer.Instance) p.Captain = Progression.CaptainServer.Instance.Of(player);
+            if (Shipyard.ShipyardServer.Instance) p.Yard = Shipyard.ShipyardServer.Instance.Of(player);
             return p;
         }
     }

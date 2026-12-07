@@ -269,13 +269,14 @@ namespace Starfall.Net
                 float heat = U.HeatAt(transform.position);
                 if (heat > 0 && Info != null)
                 {
-                    Hull.Value = Mathf.Max(0, Hull.Value - dt * heat * heat * Info.Hull * .2f);
+                    Hull.Value = Mathf.Max(0, Hull.Value - dt * heat * heat * Info.Hull * .2f * Starfall.Gameplay.Shipyard.ShipyardServer.HeatMul(this));
                     lastHit = Time.time;
                 }
             }
             // crews patch the hull slowly once the shooting stops
-            if (Info != null && Hull.Value < Info.Hull && Time.time - lastHit > 10f)
-                Hull.Value = Hull.Value <= 0.01f ? (Time.time - lastHit > 30f ? Info.Hull * .3f : 0) : Mathf.Min(Info.Hull, Hull.Value + dt * .02f * Info.Hull);
+            // (shipyard fitting at the helm: Remendos patches sooner and faster)
+            if (Info != null && Hull.Value < Info.Hull && Time.time - lastHit > Starfall.Gameplay.Shipyard.ShipyardServer.RepairDelay(this))
+                Hull.Value = Hull.Value <= 0.01f ? (Time.time - lastHit > 30f ? Info.Hull * .3f : 0) : Mathf.Min(Info.Hull, Hull.Value + dt * .02f * Info.Hull * Starfall.Gameplay.Shipyard.ShipyardServer.RepairMul(this));
         }
 
         // ---------- cannons ----------
@@ -292,7 +293,7 @@ namespace Starfall.Net
             for (int i = 0; i < Model.Cannons.Count && i < 31; i++)
             {
                 if ((mask & (1 << i)) == 0 || Time.time < reload[i]) continue;
-                reload[i] = Time.time + ReloadTime;
+                reload[i] = Time.time + ReloadTime * Starfall.Gameplay.Shipyard.ShipyardServer.ReloadMul(this);
                 var c = Model.Cannons[i];
                 var dir = transform.rotation * c.Dir;
                 if (aim.sqrMagnitude > .01f) dir = Vector3.RotateTowards(dir, aim.normalized, 40f * Mathf.Deg2Rad, 0);
@@ -307,6 +308,7 @@ namespace Starfall.Net
         public void ApplyHitServer(ShipNet attacker, ulong shooter, Vector3 at, float damage)
         {
             lastHit = Time.time;
+            damage /= Mathf.Max(1f, Starfall.Gameplay.Shipyard.ShipyardServer.ArmorFactor(this));   // shipyard Blindagem of whoever holds this helm
             Hull.Value = Mathf.Max(0, Hull.Value - damage);
             ImpactFx(at, true);
             ServerShipHit?.Invoke(attacker, this, shooter, damage);
