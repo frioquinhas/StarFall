@@ -41,7 +41,7 @@ namespace Starfall.World
             mr.enabled = day * density > .01f;
             transform.position = cp;
             mat.SetColor("_Color", T.Atmo); mat.SetVector("_Up", up); mat.SetVector("_SunDir", sunDir);
-            mat.SetFloat("_Day", day); mat.SetFloat("_Density", density); mat.SetFloat("_Bright", 1.1f);
+            mat.SetFloat("_Day", day); mat.SetFloat("_Density", density); mat.SetFloat("_Bright", 1.55f);
         }
     }
 }

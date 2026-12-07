@@ -44,7 +44,7 @@ Shader "Starfall/SkyDome"
         float h = dot(v, up);
         float zen = saturate(h);
         float3 horizonCol = lerp(_Color.rgb, float3(1.0, 0.86, 0.7), 0.55);
-        float3 zenithCol = _Color.rgb * 0.75;
+        float3 zenithCol = lerp(_Color.rgb, _Color.rgb * _Color.rgb * 1.5, 0.45);   // deeper, more saturated overhead
         float3 col = lerp(horizonCol, zenithCol, pow(zen, 0.45));
         float s = saturate(dot(v, sun));
         col += float3(1.0, 0.8, 0.55) * (pow(s, 8.0) * 0.35 + pow(s, 64.0) * 0.8);
