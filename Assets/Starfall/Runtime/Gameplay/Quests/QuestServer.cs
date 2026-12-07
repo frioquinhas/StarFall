@@ -4,6 +4,7 @@
 // board UI exists; the public methods below are what that UI should call.
 using System.Collections.Generic;
 using Starfall.Core;
+using Starfall.Gameplay.Galaxy;
 using Starfall.Gen;
 using Starfall.Net;
 using Starfall.World;
@@ -25,6 +26,7 @@ namespace Starfall.Gameplay.Quests
         public QuestGenerator Generator { get; private set; }
         public QuestBook Book { get; private set; }
         public StoryCampaign Story { get; private set; }
+        public GalaxySim Sim { get; private set; }
         public readonly Dictionary<string, int> Wallet = new();
 
         // location id -> planet index that physically hosts it (ports, stations and nebulae are anchored to a world)
@@ -55,6 +57,8 @@ namespace Starfall.Gameplay.Quests
             Generator = new QuestGenerator(Context, Facts);
             Book = new QuestBook(gs.Reputation, Facts);
             Story = new StoryCampaign(Context);
+            Sim = new GalaxySim(Context, Facts);
+            Sim.Event += OnGalaxyEvent;
 
             Book.StepCompleted += (p, q, s) =>
             {
@@ -106,6 +110,7 @@ namespace Starfall.Gameplay.Quests
             lastTick = now;
 
             int epoch = (int)(now / ReputationBook.SecondsPerGameDay);
+            Sim.AdvanceTo(now);
             Book.ExpireOffers(now);
             foreach (var pirate in PirateNet.All)
             {
@@ -221,6 +226,39 @@ namespace Starfall.Gameplay.Quests
             }
             // items and ship rewards are handed to the loot and ship systems once they exist
             Debug.Log($"[Starfall.Quests] {player} rewarded {e.Kind} {e.Key} {e.Amount} for {q.Id}");
+        }
+
+        // big galaxy news reaches every pirate, the rest stays in the rumour mill
+        void OnGalaxyEvent(WorldFact f)
+        {
+            string msg = null;
+            switch (f.Kind)
+            {
+                case SimFacts.TerritoryChanged:
+                {
+                    var loc = Context.Find(f.Subject);
+                    var parts = f.Data.Split('>');
+                    if (loc != null && parts.Length == 2 && System.Enum.TryParse(parts[1], out Faction to))
+                        msg = $"Notícias: {loc.Name} caiu nas mãos da {FactionRules.Get(to).Label}.";
+                    break;
+                }
+                case SimFacts.War:
+                {
+                    var p = f.Subject.Split('>');
+                    if (p.Length == 2 && System.Enum.TryParse(p[0], out Faction a) && System.Enum.TryParse(p[1], out Faction b))
+                        msg = $"Guerra! {FactionRules.Get(a).Label} e {FactionRules.Get(b).Label} estão em guerra.";
+                    break;
+                }
+                case SimFacts.Peace:
+                {
+                    var p = f.Subject.Split('>');
+                    if (p.Length == 2 && System.Enum.TryParse(p[0], out Faction a) && System.Enum.TryParse(p[1], out Faction b))
+                        msg = $"Tréguas entre {FactionRules.Get(a).Label} e {FactionRules.Get(b).Label}.";
+                    break;
+                }
+            }
+            if (msg == null) return;
+            foreach (var p in PirateNet.All) if (p.IsSpawned) GameplayServer.Notify(GameplayServer.PlayerId(p.OwnerClientId), msg);
         }
 
         static string Short(QuestStep s) => s == null || s.Options.Count == 0 ? "" : s.Options[0].Text;
