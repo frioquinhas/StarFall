@@ -118,34 +118,42 @@ print("textures ->", out)
 # separated by golden filament veins that gather towards the foot of the sail (energy runs down to the yard and mast).
 S = R
 u = np.arange(S)[None, :].repeat(S, 0) / S; v = np.arange(S)[:, None].repeat(S, 1) / S   # v = 0 top of the image
-cols, rows = 16, 12
+cols, rows = 9, 12
 cu = u * cols; cv = v * rows
-cu = cu + (np.floor(cv) % 2) * .5                       # staggered like brickwork
 fu, fv = cu % 1, cv % 1
-inset = .05
-cell = ((fu > inset) & (fu < 1 - inset) & (fv > inset) & (fv < 1 - inset)).astype(np.float32)
-cell = np.asarray(Image.fromarray((cell * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))).astype(np.float32) / 255
+iu, iv = np.floor(cu).astype(int), np.floor(cv).astype(int)
+inset = .035
+cell = ((fu > inset) & (fu < 1 - inset) & (fv > inset * 1.4) & (fv < 1 - inset * 1.4)).astype(np.float32)
+cell = np.asarray(Image.fromarray((cell * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.0))).astype(np.float32) / 255
 edge = np.clip(1 - np.minimum.reduce([fu, 1 - fu, fv, 1 - fv]) / inset, 0, 1)
-# fine conductive fingers inside each cell
-fingers = (np.abs(((fu * 14) % 1) - .5) < .04).astype(np.float32) * cell
-# main veins: a few curving lines from top to the bottom centre
+# per-cell thin-film colour: amber -> rose -> violet, like oil on water; each cell slightly different
+rc = np.random.default_rng(21).random((rows + 1, cols + 1)).astype(np.float32)
+ph = rc[iv, iu] * 2.4 + v * 1.2 + (fu - .5) * .35 + (fv - .5) * .25
+film = np.stack([.74 + .07 * np.cos(ph * 2.1), .55 + .05 * np.cos(ph * 2.1 + 1.9), .42 + .08 * np.cos(ph * 2.1 + 3.6)], -1)
+# fine conductive fingers inside each cell + a busbar across the middle of each cell
+fingers = ((np.abs(((fu * 12) % 1) - .5) < .035) | (np.abs(fv - .5) < .012)).astype(np.float32) * cell
+# cloth panel seams every 3 rows (sail made of strips) slightly heavier
+seam = (np.abs(((v * rows / 3) % 1) - 0) < .012).astype(np.float32)
+# main veins: curving lines from top to the bottom centre (energy flows to the yard and mast)
 vein = np.zeros((S, S), np.float32)
-for k in range(7):
-    x0 = (k + .5) / 7
-    xc = x0 + (.5 - x0) * (v ** 1.6)                  # converge to the foot centre
-    vein = np.maximum(vein, np.exp(-((u - xc) * S / 1.6) ** 2))
-canvas = np.ones((S, S, 3), np.float32) * np.array([.96, .9, .78], np.float32)
+for k in range(5):
+    x0 = (k + .5) / 5
+    xc = x0 + (.5 - x0) * (v ** 1.6)
+    vein = np.maximum(vein, np.exp(-((u - xc) * S / 1.8) ** 2))
+canvas = np.ones((S, S, 3), np.float32) * np.array([.95, .88, .74], np.float32)
 canvas *= (1 - .05 * weave[..., None]) * (.92 + .1 * stain[..., None])
-cellcol = np.array([.78, .58, .42], np.float32) * (.85 + .3 * tileable_noise(S, 12, 3, 9)[..., None])   # amber-violet film
-c = canvas * (1 - cell[..., None] * .22) + cellcol * cell[..., None] * .22
+cellcol = film * (.9 + .2 * tileable_noise(S, 12, 3, 9)[..., None])
+c = canvas * (1 - cell[..., None] * .38) + cellcol * cell[..., None] * .38
 gold = np.array([1.0, .74, .32], np.float32)
+c = c * (1 - edge[..., None] * (1 - cell[..., None]) * .25) + gold * edge[..., None] * (1 - cell[..., None]) * .25
+c = c * (1 - seam[..., None] * .35) + np.array([.55, .38, .22], np.float32) * seam[..., None] * .35
 c = c * (1 - vein[..., None] * .6) + gold * vein[..., None] * .6
-c = c * (1 - fingers[..., None] * .3) + gold * fingers[..., None] * .3
+c = c * (1 - fingers[..., None] * .25) + gold * fingers[..., None] * .25
 save(c, "SFA_SolarSail_A.png")
-hgt = cell * .25 + vein * .5 + weave * .05
+hgt = cell * .2 + vein * .5 + weave * .05 - seam * .2
 save(normal_from_height(hgt, 1.5), "SFA_SolarSail_N.png")
-save(mask(vein * .9, np.ones((S, S)), .15 + cell * .55 + vein * .3), "SFA_SolarSail_M.png", "RGBA")
+save(mask(vein * .9 + fingers * .5, np.ones((S, S)) - seam * .3, .15 + cell * .6 + vein * .3), "SFA_SolarSail_M.png", "RGBA")
 # emission: veins brightest, fingers faint, a soft pulse gradient towards the foot (the code animates intensity)
-e = np.clip(vein * 1.0 + fingers * .35 + cell * (.06 + .14 * v) + edge * cell * 0, 0, 1)
+e = np.clip(vein * 1.0 + fingers * .3 + cell * (.05 + .12 * v) * (.7 + .6 * rc[iv, iu]), 0, 1)
 save(np.stack([e, e * .72, e * .38], -1), "SFA_SolarSail_E.png")
 print("solar sail done")

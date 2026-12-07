@@ -222,6 +222,7 @@ MAT_DEF = {
     "SFA_Iron": ((.12, .12, .13), .9, .45, None, 0, "SFA_Iron"),
     "SFA_Rope": ((.35, .25, .15), 0, .9, None, 0, "SFA_Rope"),
     "SFA_SolarSail": ((.95, .88, .74), 0, .6, (1, .72, .38), 1.2, "SFA_SolarSail"),
+    "SFA_FinSail": ((.45, .36, .30), 0, .5, (1, .62, .3), .5, "SFA_SolarSail"),
     "SFA_Glass": ((.2, .12, .05), 0, .1, (1, .62, .28), 2.0, None),
     "SFA_Lantern": ((1, .85, .55), 0, .3, (1, .78, .45), 3.0, None),
     "SFA_EngineCore": ((.3, .6, 1), 0, .2, (.45, .75, 1), 4.0, None),
