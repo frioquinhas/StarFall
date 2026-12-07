@@ -390,6 +390,19 @@ namespace Starfall.Net
             RespawnRpc();
         }
 
+        /// <summary>Owner only: put the pirate on foot at a world position (tests, quest warps).</summary>
+        public void Teleport(Vector3 world, Vector3 lookDir)
+        {
+            if (!IsOwner) return;
+            if (mode == PirateMode.Helm && ship) ship.LeaveHelmRpc();
+            mode = PirateMode.Free; ship = null; pendingHelm = null; cannon = -1; pos = world; vel = Vector3.zero; started = true; waitSince = -1;
+            var body = Universe.Instance ? Universe.Instance.Nearest(world, out _) : null;
+            var up = body != null && !body.IsStar ? (world - body.Center).normalized : Vector3.up;
+            var f = Vector3.ProjectOnPlane(lookDir, up); if (f.sqrMagnitude < 1e-4f) f = Vector3.ProjectOnPlane(Vector3.forward, up);
+            facing = Quaternion.LookRotation(f.normalized, up);
+            transform.SetPositionAndRotation(pos, facing);
+        }
+
         // while aiming a blaster the body turns with the camera
         void AimFacing()
         {

@@ -1,0 +1,92 @@
+// Editor-only test hook for unattended screenshot runs. While playing in the editor it reads
+// <project>/AutoTest/explore.txt; once the pirate is aboard it runs the commands once per id:
+//   id <text>                 run once per new id
+//   land <PoiType> [dist]     walk-in position dist metres south of the nearest POI of that type on the home world
+//   fire <n>                  fire n shots toward the POI centre
+//   give <BlasterType> <Rarity>  add and equip a blaster
+// Nothing here runs in builds.
+#if UNITY_EDITOR
+using System.IO;
+using Starfall.Net;
+using Starfall.UI;
+using Starfall.World;
+using UnityEngine;
+
+namespace Starfall.Explore
+{
+    public sealed class ExploreDebug : MonoBehaviour
+    {
+        static string done = "";
+        float startedAt = -1; string[] lines; int line; float nextAt; Vector3 target; Body body;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot() { var go = new GameObject("Explore.Debug"); DontDestroyOnLoad(go); go.AddComponent<ExploreDebug>(); }
+
+        void Update()
+        {
+            var me = PirateNet.Local; var U = Universe.Instance;
+            if (me == null || U == null || !U.Ready || !me.Started) { startedAt = -1; return; }
+            if (startedAt < 0) { startedAt = Time.time; lines = null; }
+            if (Time.time - startedAt < 2f) return;
+            if (lines == null)
+            {
+                var path = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "AutoTest", "explore.txt"));
+                if (!File.Exists(path)) { lines = new string[0]; return; }
+                lines = File.ReadAllLines(path); line = 0;
+                string id = ""; foreach (var l in lines) if (l.Trim().StartsWith("id ")) id = l.Trim().Substring(3);
+                if (id == "" || id == done) { lines = new string[0]; return; }
+                done = id; Debug.Log("[Starfall] Explore test " + id);
+            }
+            if (Time.time < nextAt) return;
+            while (line < lines.Length)
+            {
+                var p = lines[line++].Trim().Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+                if (p.Length == 0 || p[0].StartsWith("#") || p[0] == "id") continue;
+                Run(p, me, U); nextAt = Time.time + .4f; return;
+            }
+        }
+
+        void Run(string[] p, PirateNet me, Universe U)
+        {
+            switch (p[0])
+            {
+                case "land":
+                {
+                    var type = (PoiType)System.Enum.Parse(typeof(PoiType), p[1]);
+                    float dist = p.Length > 2 ? float.Parse(p[2], System.Globalization.CultureInfo.InvariantCulture) : 20;
+                    body = U.Bodies.Find(b => b.Planet != null && b.Planet.Index == U.Sys.HomePlanet);
+                    if (body == null || !CreatureGen.Landable(body.Planet)) body = U.Bodies.Find(b => b.Planet != null && CreatureGen.Landable(b.Planet));
+                    PoiCache.Reset(U.Sys.Seed);
+                    int n = PoiGen.CellsPerFace(body.Radius); Poi best = null;
+                    for (int f = 0; f < 6 && best == null; f++) for (int i = 0; i < n && best == null; i++) for (int j = 0; j < n && best == null; j++)
+                        foreach (var poi in PoiCache.Cell(body, new CellKey(f, i, j))) if (poi.Type == type) { best = poi; break; }
+                    if (best == null) { Debug.LogWarning("[Starfall] Explore test: no POI of type " + type); return; }
+                    var centre = SurfaceQuery.PoiPoint(body, best, Vector3.zero);
+                    var stand = SurfaceQuery.PoiPoint(body, best, new Vector3(0, 0, -dist));
+                    target = body.T.TransformPoint(centre + centre.normalized * 1.5f);
+                    var w = body.T.TransformPoint(stand + stand.normalized * .05f);
+                    me.Teleport(w, target - w);
+                    var rig = CameraRig.Instance; if (rig) { rig.Yaw = 0; rig.Pitch = 8; }
+                    Debug.Log($"[Starfall] Explore test: landed by {best.Name} ({type}) on {body.Name}");
+                    break;
+                }
+                case "give":
+                {
+                    var t = (BlasterType)System.Enum.Parse(typeof(BlasterType), p[1]); var r = (Rarity)System.Enum.Parse(typeof(Rarity), p[2]);
+                    var net = ExplorerNet.Local; if (net == null) return;
+                    net.Inv.Add(new ItemStack(ItemDb.Blaster, 1, BlasterGen.Compose((uint)Random.Range(1, 1 << 24) << 8, t, r)));
+                    for (int i = 0; i < net.Inv.Slots.Length; i++) if (net.Inv.Slots[i].Id == ItemDb.Blaster && BlasterGen.Make(net.Inv.Slots[i].Seed).Type == t) net.Equip(i);
+                    break;
+                }
+                case "fire":
+                {
+                    var net = ExplorerNet.Local; if (net == null) return;
+                    int count = p.Length > 1 ? int.Parse(p[1]) : 1;
+                    for (int i = 0; i < count; i++) net.DebugFire(target);
+                    break;
+                }
+            }
+        }
+    }
+}
+#endif
