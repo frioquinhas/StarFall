@@ -23,8 +23,7 @@ namespace Starfall.Explore
         static readonly List<Poi> poiScratch = new();
         // sun shafts between the trees: ground spots (planet-local) and a per-frame matrix buffer
         static readonly List<(Vector3 g, float w, float len)> shaftSpots = new();
-        static Matrix4x4[] shaftMats = new Matrix4x4[0];
-        static Mesh shaftMesh; static Material shaftMat;
+        static Mesh shaftMesh; static Material shaftMat; static Transform shaftRoot; static readonly List<Transform> shaftObjs = new();
         const float Cell = 8f;
 
         public static IReadOnlyList<(Vector3 local, float r)> Solids => solids;
@@ -41,7 +40,7 @@ namespace Starfall.Explore
             void K(Mesh m, Material mat, float density, float minS, float maxS, float range, float solid = 0, bool tilt = false, float sink = .1f, Material top = null)
                 => list.Add(new Kind { Mesh = m, Mat = Inst(mat), Mat2 = top ? Inst(top) : null, Density = density, MinS = minS, MaxS = maxS, Range = range, Solid = solid, Tilt = tilt, Sink = sink });
             var stalkMat = ExploreArt.Plain(new Color(.85f, .8f, .72f), .3f);
-            var warmBark = ExploreArt.Bark(new Color(.5f, .35f, .22f));   // faint self-light: stylized bark never goes pitch black under its own crown
+            var warmBark = Mats.Lit(new Color(.5f, .35f, .22f), .12f, 0); Mats.SetEmissive(warmBark, new Color(.5f, .34f, .2f) * .07f);   // the after6 look: plain warm bark with a faint self-light   // faint self-light: stylized bark never goes pitch black under its own crown
             // a near mesh plus a cheap far mesh swapped in past lodDist
             void KL(Mesh near, Mesh far, float lodDist, Material mat, float density, float minS, float maxS, float range, float solid, Material top)
             { K(near, mat, density, minS, maxS, range, solid, false, .1f, top); var last = list[list.Count - 1]; last.Far = far; last.LodDist = lodDist; }
@@ -380,7 +379,7 @@ namespace Starfall.Explore
             Draw();
         }
 
-        public static void Clear() { batches.Clear(); solids.Clear(); body = null; }
+        public static void Clear() { batches.Clear(); solids.Clear(); body = null; if (shaftRoot) UnityEngine.Object.Destroy(shaftRoot.gameObject); shaftRoot = null; shaftObjs.Clear(); }
 
         static void Build(Body b, Vector3 local, string seed)
         {
@@ -459,9 +458,10 @@ namespace Starfall.Explore
         /// <summary>Soft additive light shafts slanting from the sun through the canopy; only by day, brightest with a high sun.</summary>
         static void DrawShafts(Matrix4x4 l2w)
         {
-            int n = shaftSpots.Count; var U = Universe.Instance; if (n == 0 || U == null || U.Star == null) return;
+            int n = shaftSpots.Count; var U = Universe.Instance; if (n == 0 || U == null || U.Star == null) { if (shaftRoot) shaftRoot.gameObject.SetActive(false); return; }
             var sunLocal = U.SunwardLocal(body);
             float elev = Vector3.Dot(builtAt.normalized, sunLocal), day = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.02f, .3f, elev));
+            if (shaftRoot) shaftRoot.gameObject.SetActive(day > .01f);
             if (day <= .01f) return;
             if (!shaftMesh)
             {
@@ -478,16 +478,21 @@ namespace Starfall.Explore
                 shaftMat = new Material(ExploreArt.Shaft());
             }
             shaftMat.SetColor("_UnlitColor", new Color(1f, .86f, .6f) * (.38f * day));
-            if (shaftMats.Length < n) shaftMats = new Matrix4x4[n];
-            // the shaft leans toward the sun; a slanting sun makes longer shafts
-            for (int i = 0; i < n; i++)
+            // plain renderers under the planet (instanced drawing of the additive shader showed nothing)
+            if (!shaftRoot || shaftRoot.parent != body.T)
             {
-                var (g, w, len) = shaftSpots[i];
-                var rotS = Quaternion.FromToRotation(Vector3.up, sunLocal);
-                shaftMats[i] = l2w * Matrix4x4.TRS(g, rotS, new Vector3(w, len / Mathf.Max(elev, .35f), w));
+                if (shaftRoot) UnityEngine.Object.Destroy(shaftRoot.gameObject);
+                shaftRoot = new GameObject("Raios de sol").transform; shaftRoot.SetParent(body.T, false); shaftObjs.Clear();
             }
-            var rp = new RenderParams(shaftMat) { shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off, receiveShadows = false };
-            Graphics.RenderMeshInstanced(rp, shaftMesh, 0, shaftMats, n, 0);
+            while (shaftObjs.Count < n) shaftObjs.Add(ExploreArt.Part(shaftRoot, shaftMesh, shaftMat, Vector3.zero, Quaternion.identity, Vector3.one, false));
+            var rotS = Quaternion.FromToRotation(Vector3.up, sunLocal);
+            for (int i = 0; i < shaftObjs.Count; i++)
+            {
+                var t = shaftObjs[i]; bool on = i < n; if (t.gameObject.activeSelf != on) t.gameObject.SetActive(on);
+                if (!on) continue;
+                var (g, w, len) = shaftSpots[i];
+                t.localPosition = g; t.localRotation = rotS; t.localScale = new Vector3(w, len / Mathf.Max(elev, .35f), w);
+            }
         }
 
         static void DrawSet(Kind k, Mesh mesh, List<Matrix4x4> local, Matrix4x4[] world, Matrix4x4 l2w, bool shadows)
