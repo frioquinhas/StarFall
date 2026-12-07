@@ -226,6 +226,7 @@ MAT_DEF = {
     "SFA_Lantern": ((1, .85, .55), 0, .3, (1, .78, .45), 3.0, None),
     "SFA_EngineCore": ((.3, .6, 1), 0, .2, (.45, .75, 1), 4.0, None),
     "SFA_Caulk": ((.05, .035, .025), 0, .8, None, 0, None),
+    "SFA_Rock": ((.3, .26, .25), 0, .85, None, 0, "SFA_Rock"),
     "SFA_Leather": ((.36, .2, .11), 0, .6, None, 0, "SFA_Leather"),
     "SFA_Cloth": ((.5, .1, .08), 0, .8, None, 0, None),
 }

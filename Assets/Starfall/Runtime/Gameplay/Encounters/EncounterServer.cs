@@ -67,7 +67,7 @@ namespace Starfall.Gameplay.Encounters
             if (!u) return;
             foreach (var pirate in PirateNet.All)
             {
-                if (!pirate.IsSpawned || pirate.Mode != PirateMode.Helm) continue;
+                if (!pirate.IsSpawned || pirate.State.Value.Mode != PirateMode.Helm) continue;
                 string player = GameplayServer.PlayerId(pirate.OwnerClientId);
                 if (pending.ContainsKey(player) || (quietUntil.TryGetValue(player, out var t) && now < t)) continue;
                 float surf = float.MaxValue;

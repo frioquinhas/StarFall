@@ -3,6 +3,7 @@
 // ships moor. The plaza and every dock arm can be walked on; berths at the lower arms hold the moored ships.
 // Layout is pure data from the seed (servers use it headless); the meshes are built only on clients.
 using System.Collections.Generic;
+using Starfall.Art;
 using Starfall.Core;
 using Starfall.Gen;
 using UnityEngine;
@@ -241,7 +242,51 @@ namespace Starfall.World
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = kv.Key;
             }
+            Dress(L, root, r);
             return root;
+        }
+
+        // Hand-made art pieces (Blender, art thread) placed over the procedural base; each is skipped if missing.
+        static void Dress(PortLayout L, Transform root, Rng r)
+        {
+            var dress = new GameObject("Adereços").transform; dress.SetParent(root, false);
+            bool Put(string piece, Vector3 world, float yaw, float scale = 1f)
+            {
+                var go = ArtLibrary.Port(piece, dress);
+                if (go == null) return false;
+                go.transform.SetPositionAndRotation(world, Quaternion.Euler(0, yaw, 0));
+                go.transform.localScale *= scale;
+                return true;
+            }
+            float R = L.RockRadius;
+            // each of the three streets starts at the spire with a tavern and a warehouse facing the street
+            for (int s = 0; s < 3; s++)
+            {
+                float a = (s + .06f) * Mathf.PI * 2 / 3;   // middle of the street gap left by the houses
+                var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)); var side = Vector3.Cross(Vector3.up, dir);
+                float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+                if (!Put("Taberna", L.Center + dir * 40 + side * 12, yaw - 90)) return;   // no art yet: keep the base port
+                Put("Armazem", L.Center + dir * 62 - side * 13, yaw + 90);
+                for (float d = 30; d < R * .85f; d += 18)
+                {
+                    Put("PosteLanterna", L.Center + dir * d + side * 5.5f, yaw);
+                    Put("PosteLanterna", L.Center + dir * (d + 9) - side * 5.5f, yaw + 180);
+                }
+                for (int k = 0; k < 6; k++)
+                    Put(r.Chance(.5f) ? "Caixote" : "Barril", L.Center + dir * (66 + r.Range(-4f, 4f)) + side * r.Range(-3f, 3f), r.Range(0f, 360f));
+            }
+            // the lower dock arms are cargo berths: a crane at the end, crates and barrels, lamps along the rails
+            for (int i = 0; i < L.Arms.Count; i++)
+            {
+                var (from, dir, len, level) = L.Arms[i];
+                float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg; var side = Vector3.Cross(Vector3.up, dir);
+                for (float t = 10; t < len - 4; t += 16) Put("PosteLanterna", from + dir * t + side * 4.3f, yaw);
+                if (level > 200) continue;
+                Put("Grua", from + dir * (len - 8) - side * 3f, yaw + 90);
+                int n = 3 + r.Int(0, 5);
+                for (int k = 0; k < n; k++)
+                    Put(r.Chance(.6f) ? "Caixote" : "Barril", from + dir * r.Range(12f, len - 16) + side * r.Range(-3.2f, 1.5f), r.Range(0f, 360f));
+            }
         }
     }
 }
