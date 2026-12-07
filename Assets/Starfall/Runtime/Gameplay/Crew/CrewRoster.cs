@@ -7,7 +7,7 @@ using System.Collections.Generic;
 using Starfall.Core;
 using Starfall.Gameplay.Quests;
 
-namespace Starfall.Gameplay.Crew
+namespace Starfall.Gameplay.Crews
 {
     public enum CrewRole : byte { Artilheiro, Navegador, Contramestre, Engenheiro, Medico, Vigia, Cozinheiro, Abordador }
 
@@ -80,7 +80,7 @@ namespace Starfall.Gameplay.Crew
             if (Members.Count >= MaxCrew || Members.Exists(m => m.Id == c.Id)) return false;
             c.JoinedAt = now;
             Members.Add(c);
-            log?.Add(new CrewEvent(CrewEventKind.Joined, c.Id, $"{c.Name} juntou-se à tripulação ({Crew.RoleLabel(c.Role)})."));
+            log?.Add(new CrewEvent(CrewEventKind.Joined, c.Id, $"{c.Name} juntou-se à tripulação ({CrewForge.RoleLabel(c.Role)})."));
             return true;
         }
 
@@ -156,8 +156,8 @@ namespace Starfall.Gameplay.Crew
                 if (d > best) { best = d; loudestFor = m; }
                 if (d < worst) { worst = d; loudestAgainst = m; }
             }
-            if (loudestFor != null && best >= 5) log?.Add(new CrewEvent(CrewEventKind.Approved, loudestFor.Id, $"{loudestFor.Name} aprova: \"{Crew.Approve(loudestFor)}\""));
-            if (loudestAgainst != null && worst <= -5) log?.Add(new CrewEvent(CrewEventKind.Disapproved, loudestAgainst.Id, $"{loudestAgainst.Name} não gostou: \"{Crew.Disapprove(loudestAgainst)}\""));
+            if (loudestFor != null && best >= 5) log?.Add(new CrewEvent(CrewEventKind.Approved, loudestFor.Id, $"{loudestFor.Name} aprova: \"{CrewForge.Approve(loudestFor)}\""));
+            if (loudestAgainst != null && worst <= -5) log?.Add(new CrewEvent(CrewEventKind.Disapproved, loudestAgainst.Id, $"{loudestAgainst.Name} não gostou: \"{CrewForge.Disapprove(loudestAgainst)}\""));
             Settle(log);
         }
 
@@ -199,7 +199,7 @@ namespace Starfall.Gameplay.Crew
         }
     }
 
-    public static class Crew
+    public static class CrewForge
     {
         static readonly string[] First = { "Bento", "Inês", "Tomé", "Zuleica", "Orlando", "Mafalda", "Ruy", "Brites", "Tibúrcio", "Leonor", "Gaspar", "Ondina", "Vasco", "Yara", "Simão", "Quitéria", "Afonso", "Celeste", "Duarte", "Nádia" };
         static readonly string[] Nick = { "o Ruivo", "Mão-de-Ferro", "Sete-Vidas", "a Silenciosa", "Barbas", "Olho-de-Vidro", "Pé-Leve", "o Velho", "Faísca", "Âncora", "a Lebre", "Trovão", "Meia-Lua", "Cicatriz" };
@@ -235,6 +235,16 @@ namespace Starfall.Gameplay.Crew
                 });
             }
             return res;
+        }
+
+        /// <summary>A named character from a story who joins for free, skilled and loyal.</summary>
+        public static CrewMember Companion(CastMember npc)
+        {
+            string t = (npc.Title ?? "").ToLowerInvariant();
+            var role = t.Contains("cozinh") ? CrewRole.Cozinheiro : t.Contains("cart") || t.Contains("naveg") ? CrewRole.Navegador :
+                       t.Contains("arpo") || t.Contains("caç") || t.Contains("artil") ? CrewRole.Artilheiro : t.Contains("médic") || t.Contains("curand") ? CrewRole.Medico :
+                       t.Contains("engen") || t.Contains("mecân") ? CrewRole.Engenheiro : CrewRole.Contramestre;
+            return new CrewMember { Id = npc.Id, Name = npc.Name, Role = role, Skill = 5, Traits = Trait.Leal | Trait.Honrado, Loyalty = 80f, Wage = 0 };
         }
 
         public static string Describe(CrewMember m, Rng r)

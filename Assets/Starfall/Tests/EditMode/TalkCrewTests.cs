@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using Starfall.Core;
 using Starfall.Gameplay;
-using Starfall.Gameplay.Crew;
+using Starfall.Gameplay.Crews;
 using Starfall.Gameplay.Galaxy;
 using Starfall.Gameplay.Quests;
-using Starfall.Gameplay.Talk;
+using Starfall.Gameplay.Speech;
 
 namespace Starfall.Tests
 {
@@ -52,8 +52,8 @@ namespace Starfall.Tests
         [Test]
         public void CandidatesAreDeterministic()
         {
-            var a = Crew.Candidates("s", "port:0", 4, 10);
-            var b = Crew.Candidates("s", "port:0", 4, 10);
+            var a = CrewForge.Candidates("s", "port:0", 4, 10);
+            var b = CrewForge.Candidates("s", "port:0", 4, 10);
             Assert.AreEqual(3, a.Count);
             for (int i = 0; i < 3; i++) { Assert.AreEqual(a[i].Name, b[i].Name); Assert.AreEqual(a[i].Wage, b[i].Wage); }
         }

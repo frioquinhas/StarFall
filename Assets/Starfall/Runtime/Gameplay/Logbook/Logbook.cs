@@ -1,0 +1,274 @@
+// The captain's logbook (key L): missions in progress, the job board, encounter choices, the crew and the
+// sailors for hire, and tavern rumours. The server builds a small text view for each player and sends it with
+// NGO named messages, so no NetworkObject or prefab is needed; the client draws it with IMGUI.
+using System.Collections.Generic;
+using System.Text;
+using Starfall.Gameplay.Crews;
+using Starfall.Gameplay.Encounters;
+using Starfall.Gameplay.Quests;
+using Starfall.Gameplay.Speech;
+using Starfall.UI;
+using Unity.Collections;
+using Unity.Netcode;
+using UnityEngine;
+
+namespace Starfall.Gameplay.Screens
+{
+    public sealed class Logbook : MonoBehaviour
+    {
+        public static Logbook Instance { get; private set; }
+        const string ReqMsg = "sf.logbook.req", ViewMsg = "sf.logbook.view";
+        public const KeyCode Key = KeyCode.L;
+
+        // ---------- client state ----------
+        bool open;
+        int tab;
+        Vector2 scroll;
+        readonly List<string[]> rows = new();
+        string status = "";
+        float lastRefresh;
+        static readonly string[] Tabs = { "Missões", "Quadro", "Encontro", "Tripulação", "Rumores" };
+        GUIStyle title, body, small, button, box;
+        CustomMessagingManager registeredOn;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (Instance) return;
+            var go = new GameObject("Starfall.Logbook");
+            DontDestroyOnLoad(go);
+            Instance = go.AddComponent<Logbook>();
+        }
+
+        void Update()
+        {
+            var nm = NetworkManager.Singleton;
+            if (nm == null || !nm.IsListening && !nm.IsConnectedClient) { if (open) Show(false); registeredOn = null; return; }
+            Register(nm);
+            if (!nm.IsClient) return;
+            bool toggle = Input.GetKeyDown(Key) && (open || !GameInput.Blocked);
+            if (toggle) Show(!open);
+            else if (open && Input.GetKeyDown(KeyCode.Escape)) Show(false);
+            if (open && Time.unscaledTime - lastRefresh > 2f) Send("view");
+        }
+
+        void Register(NetworkManager nm)
+        {
+            if (nm.CustomMessagingManager == null || registeredOn == nm.CustomMessagingManager) return;
+            registeredOn = nm.CustomMessagingManager;
+            if (nm.IsServer) nm.CustomMessagingManager.RegisterNamedMessageHandler(ReqMsg, (sender, reader) => { reader.ReadValueSafe(out string cmd); ServerHandle(sender, cmd); });
+            if (nm.IsClient) nm.CustomMessagingManager.RegisterNamedMessageHandler(ViewMsg, (sender, reader) => { reader.ReadValueSafe(out string v); ClientApply(v); });
+        }
+
+        void Show(bool on)
+        {
+            open = on;
+            StarfallGame.OverlayOpen = on;
+            Cursor.lockState = on ? CursorLockMode.None : CursorLockMode.Locked;
+            Cursor.visible = on;
+            if (on) { if (EncounterWaiting()) tab = 2; Send("view"); }
+        }
+
+        bool EncounterWaiting() => status.Contains("encontro");
+
+        void Send(string cmd)
+        {
+            lastRefresh = Time.unscaledTime;
+            var nm = NetworkManager.Singleton;
+            if (nm == null) return;
+            if (nm.IsServer) { ServerHandle(nm.LocalClientId, cmd); return; }
+            using var w = new FastBufferWriter(256, Allocator.Temp, 4096);
+            w.WriteValueSafe(cmd);
+            nm.CustomMessagingManager.SendNamedMessage(ReqMsg, NetworkManager.ServerClientId, w, NetworkDelivery.ReliableSequenced);
+        }
+
+        void ClientApply(string view)
+        {
+            rows.Clear();
+            foreach (var line in view.Split('\n'))
+            {
+                if (line.Length == 0) continue;
+                var parts = line.Split('\u001f');
+                if (parts[0] == "S") status = parts.Length > 1 ? parts[1] : "";
+                else rows.Add(parts);
+            }
+        }
+
+        // ---------- server ----------
+
+        void ServerHandle(ulong sender, string cmd)
+        {
+            var qs = QuestServer.Instance;
+            if (!qs || qs.Book == null || string.IsNullOrEmpty(cmd)) return;
+            var a = cmd.Split('\u001f');
+            switch (a[0])
+            {
+                case "accept" when a.Length > 1: qs.Accept(sender, a[1]); break;
+                case "choose" when a.Length > 2:
+                    if (EncounterServer.Instance && EncounterServer.Instance.PendingFor(GameplayServer.PlayerId(sender))?.Id == a[1]) EncounterServer.Instance.Choose(sender, a[2]);
+                    else qs.Choose(sender, a[1], a[2]);
+                    break;
+                case "hire" when a.Length > 1: if (CrewServer.Instance) CrewServer.Instance.Hire(sender, a[1]); break;
+                case "dismiss" when a.Length > 1: if (CrewServer.Instance) CrewServer.Instance.Dismiss(sender, a[1]); break;
+            }
+            Reply(sender, BuildView(sender));
+        }
+
+        static void Line(StringBuilder sb, params string[] cols)
+        {
+            for (int i = 0; i < cols.Length; i++)
+            {
+                if (i > 0) sb.Append('\u001f');
+                sb.Append((cols[i] ?? "").Replace('\n', ' ').Replace('\u001f', ' '));
+            }
+            sb.Append('\n');
+        }
+
+        string BuildView(ulong clientId)
+        {
+            var qs = QuestServer.Instance;
+            string player = GameplayServer.PlayerId(clientId);
+            var j = qs.Book.Journal(player);
+            var sb = new StringBuilder(2048);
+            qs.Wallet.TryGetValue(player, out int cash);
+            var roster = CrewServer.Instance ? CrewServer.Instance.Of(player) : null;
+            var enc = EncounterServer.Instance ? EncounterServer.Instance.PendingFor(player) : null;
+            float fame = qs.SideContextFor(player).Fame;
+            Line(sb, "S", $"{cash} moedas · fama {fame:0} · tripulação {(roster?.Members.Count ?? 0)} (moral {(roster?.Morale ?? 50):0})" + (enc != null ? " · encontro à espera!" : ""));
+
+            foreach (var q in j.Active)
+            {
+                if (enc != null && q.Id == enc.Id) continue;
+                var step = q.Current;
+                string next = step == null ? "Escolhe como acabar" : string.Join(" ou ", step.Options.ConvertAll(o => o.Text));
+                string choices = step == null || (step.Options.Exists(o => o.Kind == ObjectiveKind.Choose)) ? Choices(q) : "";
+                Line(sb, "A", q.Id, (q.Story ? "★ " : "") + q.Title, next, choices);
+            }
+            foreach (var q in qs.Board(clientId))
+                if (!j.Active.Exists(x => x.Id == q.Id)) Line(sb, "B", q.Id, q.Title, q.Briefing, q.Reward.ToString());
+            if (enc != null) Line(sb, "E", enc.Id, enc.Title, enc.Briefing, Choices(enc), enc.Current != null ? enc.Current.Options[0].Text : "");
+            if (roster != null)
+            {
+                foreach (var m in roster.Members) Line(sb, "C", m.Id, m.Name, CrewForge.RoleLabel(m.Role), m.Skill.ToString(), m.Loyalty.ToString("0"), m.Wage.ToString());
+                var r = new Starfall.Core.Rng(Starfall.Core.Rng.Hash(player));
+                foreach (var c in CrewServer.Instance.Candidates(clientId)) Line(sb, "R", c.Id, CrewForge.Describe(c, r));
+            }
+            if (TalkServer.Instance)
+                foreach (var rumour in TalkServer.Instance.Rumours(3, NetworkManager.Singleton.ServerTime.Time)) Line(sb, "U", rumour);
+            return sb.ToString();
+        }
+
+        static string Choices(Quest q)
+        {
+            var list = new List<string>();
+            foreach (var o in q.Outcomes) if (o.Id != "failed" && o.Id != "success") list.Add(o.Id);
+            return string.Join(",", list);
+        }
+
+        void Reply(ulong clientId, string view)
+        {
+            var nm = NetworkManager.Singleton;
+            if (clientId == nm.LocalClientId && nm.IsClient) { ClientApply(view); return; }
+            int size = Encoding.UTF8.GetByteCount(view) * 2 + 64;
+            using var w = new FastBufferWriter(size, Allocator.Temp, size);
+            w.WriteValueSafe(view);
+            nm.CustomMessagingManager.SendNamedMessage(ViewMsg, clientId, w, NetworkDelivery.ReliableFragmentedSequenced);
+        }
+
+        // ---------- drawing ----------
+
+        static readonly Dictionary<string, string> ChoiceLabels = new()
+        {
+            { "help", "Ajudar" }, { "loot", "Saquear" }, { "ignored", "Seguir viagem" }, { "defend", "Defender" }, { "raid", "Juntar-me ao saque" },
+            { "bribe", "Subornar" }, { "surrender", "Entregar-me" }, { "flee", "Fugir" }, { "fight", "Lutar" }, { "buy", "Comprar" },
+            { "report", "Denunciar" }, { "through", "Atravessar" }, { "around", "Contornar" }, { "follow", "Seguir" }, { "hunt", "Caçar" },
+            { "sellout", "Vender-me" }, { "alliance", "Aliança" }, { "protect", "Proteger" }, { "betray", "Trair" },
+        };
+        static string Label(string id) => ChoiceLabels.TryGetValue(id, out var l) ? l : char.ToUpperInvariant(id[0]) + id.Substring(1).Replace('-', ' ');
+
+        void Styles()
+        {
+            if (title != null) return;
+            var gold = new Color(1f, .82f, .45f);
+            title = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, normal = { textColor = gold } };
+            body = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true, normal = { textColor = new Color(.95f, .92f, .85f) } };
+            small = new GUIStyle(body) { fontSize = 13, normal = { textColor = new Color(.75f, .72f, .65f) } };
+            button = new GUIStyle(GUI.skin.button) { fontSize = 14 };
+            var bg = new Texture2D(1, 1); bg.SetPixel(0, 0, new Color(.08f, .05f, .1f, .92f)); bg.Apply();
+            box = new GUIStyle(GUI.skin.box) { normal = { background = bg }, padding = new RectOffset(18, 18, 14, 14) };
+        }
+
+        void OnGUI()
+        {
+            if (!open) return;
+            Styles();
+            float w = Mathf.Min(900, Screen.width - 80), h = Mathf.Min(640, Screen.height - 80);
+            var area = new Rect((Screen.width - w) / 2, (Screen.height - h) / 2, w, h);
+            GUILayout.BeginArea(area, box);
+            GUILayout.Label("Diário de Bordo", title);
+            GUILayout.Label(status, small);
+            tab = GUILayout.Toolbar(tab, Tabs, button);
+            GUILayout.Space(8);
+            scroll = GUILayout.BeginScrollView(scroll);
+            string want = tab switch { 0 => "A", 1 => "B", 2 => "E", 3 => "C", _ => "U" };
+            int shown = 0;
+            foreach (var r in rows)
+            {
+                if (r[0] != want && !(tab == 3 && r[0] == "R")) continue;
+                shown++;
+                GUILayout.BeginVertical(GUI.skin.box);
+                switch (r[0])
+                {
+                    case "A":
+                        GUILayout.Label(r[2], body);
+                        GUILayout.Label("→ " + r[3], small);
+                        ChoiceButtons(r[1], r.Length > 4 ? r[4] : "");
+                        break;
+                    case "B":
+                        GUILayout.Label($"{r[2]}  ·  {r[4]} moedas", body);
+                        GUILayout.Label(r[3], small);
+                        if (GUILayout.Button("Aceitar", button, GUILayout.Width(120))) Send("accept\u001f" + r[1]);
+                        break;
+                    case "E":
+                        GUILayout.Label(r[2], title);
+                        GUILayout.Label(r[3], body);
+                        if (r.Length > 5 && r[5].Length > 0) GUILayout.Label("→ " + r[5], small);
+                        ChoiceButtons(r[1], r[4]);
+                        break;
+                    case "C":
+                        GUILayout.BeginHorizontal();
+                        GUILayout.Label($"{r[2]} · {r[3]} · perícia {r[4]}/5 · lealdade {r[5]} · {r[6]}/dia", body);
+                        if (GUILayout.Button("Despedir", button, GUILayout.Width(100))) Send("dismiss\u001f" + r[1]);
+                        GUILayout.EndHorizontal();
+                        break;
+                    case "R":
+                        GUILayout.Label("Para contratar: " + r[2], small);
+                        if (GUILayout.Button("Contratar", button, GUILayout.Width(120))) Send("hire\u001f" + r[1]);
+                        break;
+                    case "U":
+                        GUILayout.Label("“" + r[1] + "”", body);
+                        break;
+                }
+                GUILayout.EndVertical();
+            }
+            if (shown == 0)
+                GUILayout.Label(tab switch
+                {
+                    0 => "Nenhuma missão ativa. Vê o quadro.", 1 => "O quadro está vazio. Volta amanhã.", 2 => "Nada à vista. O espaço está calmo.",
+                    3 => "Sem tripulação. Procura marinheiros num porto ou estação.", _ => "Ninguém fala de nada."
+                }, small);
+            GUILayout.EndScrollView();
+            GUILayout.Label("L ou Esc para fechar", small);
+            GUILayout.EndArea();
+        }
+
+        void ChoiceButtons(string questId, string csv)
+        {
+            if (string.IsNullOrEmpty(csv)) return;
+            GUILayout.BeginHorizontal();
+            foreach (var id in csv.Split(','))
+                if (id.Length > 0 && GUILayout.Button(Label(id), button)) Send("choose\u001f" + questId + "\u001f" + id);
+            GUILayout.EndHorizontal();
+        }
+    }
+}

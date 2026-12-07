@@ -6,7 +6,7 @@ using Starfall.Gameplay.Quests;
 using Unity.Netcode;
 using UnityEngine;
 
-namespace Starfall.Gameplay.Talk
+namespace Starfall.Gameplay.Speech
 {
     public sealed class TalkServer : MonoBehaviour
     {
