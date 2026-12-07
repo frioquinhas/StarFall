@@ -14,7 +14,14 @@ namespace Starfall.Net
 
     public struct PirateState : INetworkSerializeByMemcpy
     {
-        public PirateMode Mode; public ulong Ship; public Vector3 Pos; public Quaternion Rot; public float Speed; public byte Air; public sbyte Cannon;
+        public PirateMode Mode; public ulong Ship; public Vector3 Off; public Quaternion Rot; public float Speed; public byte Air; public sbyte Cannon;
+        public Vector3Int Sec;
+        /// <summary>Ship-local on a deck; in open space, this machine's local coordinates (sent as sector + offset). Set Mode first.</summary>
+        public Vector3 Pos
+        {
+            get => Mode == PirateMode.Free ? FloatingOrigin.Decode(Sec, Off) : Off;
+            set { if (Mode == PirateMode.Free) FloatingOrigin.Encode(value, out Sec, out Off); else { Off = value; Sec = default; } }
+        }
     }
 
     [DefaultExecutionOrder(-10)]
@@ -49,9 +56,12 @@ namespace Starfall.Net
         public bool Started => started;
         public float Heat { get; private set; }
 
+        void OnOriginShift(Vector3 d) { if (mode == PirateMode.Free) pos -= d; if (shownMode == PirateMode.Free) shownPos -= d; }
+
         public override void OnNetworkSpawn()
         {
             All.Add(this);
+            FloatingOrigin.Shifted += OnOriginShift;
             if (!Application.isBatchMode)
             {
                 var hue = (OwnerClientId * 0.161f + .02f) % 1f;
@@ -64,7 +74,7 @@ namespace Starfall.Net
                 var rig = CameraRig.Instance; if (rig) { rig.Target = transform; rig.CurrentMode = CameraRig.Mode.OnFoot; }
             }
         }
-        public override void OnNetworkDespawn() { All.Remove(this); if (Local == this) Local = null; }
+        public override void OnNetworkDespawn() { FloatingOrigin.Shifted -= OnOriginShift; All.Remove(this); if (Local == this) Local = null; }
 
         // server shows a short notice on this player's screen
         [Rpc(SendTo.Owner)]
@@ -113,6 +123,7 @@ namespace Starfall.Net
                 case PirateMode.Helm: HelmTick(); break;
                 case PirateMode.Cannon: CannonTick(); break;
             }
+            if (Starfall.Explore.ExplorerNet.LocalAiming) AimFacing();
             // pending helm request resolves when the server hands us the ship
             if (pendingHelm)
             {
@@ -250,6 +261,7 @@ namespace Starfall.Net
             {
                 var d = pos - body.Center; float dist = d.magnitude;
                 if (dist < body.Radius) { pos = body.Center + d / dist * body.Radius; float vn = Vector3.Dot(vel, d / dist); if (vn < 0) vel -= d / dist * vn; }
+                pos = Starfall.Explore.ExploreCollision.Resolve(body, pos, ref vel);   // ruins, wrecks and rocks on planets are solid
             }
             if (body != null && body.IsStar && surf < body.Radius * .3f) Hud.Toast("O calor da estrela está a queimar o teu casaco!");
 
@@ -360,7 +372,7 @@ namespace Starfall.Net
         bool HeatTick(float dt, Universe U)
         {
             Heat = U.HeatAt(transform.position);
-            if (Heat <= 0) { health = Mathf.Min(MaxHealth, health + dt * 4f); return false; }
+            if (Heat <= 0) { if (Time.time - lastHurt > 6f) health = Mathf.Min(MaxHealth, health + dt * 4f); return false; }
             health -= dt * Heat * Heat * 35f;
             if (Time.time - lastHeatToast > 6f) { lastHeatToast = Time.time; Hud.Toast("Calor da estrela! Afasta-te antes que te queimes."); }
             if (health > 0) return false;
@@ -370,6 +382,53 @@ namespace Starfall.Net
             waitSince = Time.time;
             RespawnRpc();
             return true;
+        }
+
+        // ---- damage from blasters and creatures (Starfall.Explore calls these on the owner) ----
+        float lastHurt = -99;
+        /// <summary>On foot (deck, planet, port or jetpack) and not at a helm or cannon: hands free for a blaster.</summary>
+        public bool HandsFree => started && (mode == PirateMode.Free || mode == PirateMode.Deck);
+        public void Heal(float amount) { health = Mathf.Min(MaxHealth, health + amount); }
+        public void ApplyDamage(float amount, string cause)
+        {
+            if (!IsOwner || !started || amount <= 0) return;
+            health -= amount; lastHurt = Time.time;
+            if (health > 0) return;
+            Hud.Toast((string.IsNullOrEmpty(cause) ? "Morreste." : cause + ". Morreste.") + " Voltas a acordar a bordo do teu navio.");
+            if (mode == PirateMode.Helm && ship) ship.LeaveHelmRpc();
+            started = false; health = MaxHealth; Heat = 0; ship = null; mode = PirateMode.Free; pendingHelm = null; cannon = -1;
+            waitSince = Time.time;
+            RespawnRpc();
+        }
+
+        /// <summary>Owner only: put the pirate on foot at a world position (tests, quest warps).</summary>
+        public void Teleport(Vector3 world, Vector3 lookDir)
+        {
+            if (!IsOwner) return;
+            if (mode == PirateMode.Helm && ship) ship.LeaveHelmRpc();
+            mode = PirateMode.Free; ship = null; pendingHelm = null; cannon = -1; pos = world; vel = Vector3.zero; started = true; waitSince = -1;
+            var body = Universe.Instance ? Universe.Instance.Nearest(world, out _) : null;
+            var up = body != null && !body.IsStar ? (world - body.Center).normalized : Vector3.up;
+            var f = Vector3.ProjectOnPlane(lookDir, up); if (f.sqrMagnitude < 1e-4f) f = Vector3.ProjectOnPlane(Vector3.forward, up);
+            facing = Quaternion.LookRotation(f.normalized, up);
+            transform.SetPositionAndRotation(pos, facing);
+        }
+
+        // while aiming a blaster the body turns with the camera
+        void AimFacing()
+        {
+            var rig = CameraRig.Instance; if (!rig) return;
+            var camF = rig.transform.forward;
+            if (mode == PirateMode.Free)
+            {
+                var up = facing * Vector3.up; var f = Vector3.ProjectOnPlane(camF, up);
+                if (f.sqrMagnitude > 1e-4f) facing = Quaternion.LookRotation(f.normalized, up);
+            }
+            else if (mode == PirateMode.Deck && ship)
+            {
+                var l = Quaternion.Inverse(ship.transform.rotation) * camF; l.y = 0;
+                if (l.sqrMagnitude > 1e-4f) facing = Quaternion.LookRotation(l.normalized, Vector3.up);
+            }
         }
 
         /// <summary>Owner asks to be put back aboard their own ship (after dying, or if the start message got lost).</summary>

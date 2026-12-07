@@ -40,6 +40,7 @@ namespace Starfall.Gameplay.Quests
             { TensionKind.Oppression,    new[] { Pattern.Rebellion, Pattern.Rescue } },
             { TensionKind.Rivalry,       new[] { Pattern.CaptainDuel, Pattern.ShipTheftContract } },
             { TensionKind.Revenge,       new[] { Pattern.ConvoyRaid, Pattern.CaptainDuel, Pattern.ShipTheftContract } },
+            { TensionKind.Bounty,        new[] { Pattern.BountyHunt } },
         };
 
         /// <summary>
@@ -120,6 +121,7 @@ namespace Starfall.Gameplay.Quests
             q.Title = TextForge.Fill(r, PatternLibrary.Title(pattern), vars);
             q.Briefing = TextForge.Fill(r, PatternLibrary.Briefing(pattern), vars);
             q.Reward = (int)(PatternLibrary.BaseReward(pattern) * (0.6f + 0.4f * q.Difficulty) * r.Range(0.85f, 1.15f) * (legendary ? 4 : 1));
+            if (t.Value > 0) q.Reward = t.Value;   // a posted bounty pays exactly its price
             foreach (var o in q.Outcomes)
                 for (int i = 0; i < o.Effects.Count; i++)
                     if (o.Effects[i].Kind == EffectKind.Money && o.Effects[i].Amount < 0) o.Effects[i] = Effect.Money((int)(-o.Effects[i].Amount * q.Reward));
@@ -154,6 +156,10 @@ namespace Starfall.Gameplay.Quests
             if (q.Pattern == Pattern.CaptainDuel || r.Chance(0.25f)) q.Cast[Role.Rival] = PersonFor(r, Faction.Irmandade, q.Id, "rival");
             if (q.Pattern == Pattern.Rescue) q.Cast[Role.Victim] = PersonFor(r, t.Party, q.Id, "victim");
             if (q.Pattern == Pattern.Investigation) q.Cast[Role.Culprit] = PersonFor(r, t.Opponent, q.Id, "culprit");
+            // the bounty's target is a real captain or player, not an invented one
+            if (t.Kind == TensionKind.Bounty && t.Subject != null)
+                q.Cast[Role.Target] = ctx.People.TryGetValue(t.Subject, out var wanted) ? wanted
+                    : new CastMember { Id = t.Subject, Name = t.Subject.StartsWith("client:") ? "um pirata procurado" : t.Subject, Title = "", Faction = Faction.Irmandade };
             // a wronged NPC from the world's memory takes the rival role in revenge stories
             if (t.Kind == TensionKind.Rivalry && t.Subject != null && ctx.People.TryGetValue(t.Subject, out var wronged))
                 q.Cast[Role.Rival] = wronged;

@@ -55,6 +55,7 @@ namespace Starfall.EditorTools
             SavePrefab<PirateNet>("Pirata", false);
             SavePrefab<ShipNet>("Nave", true);
             SavePrefab<UniverseSync>("Universo", false);
+            ExploreSetup.Ensure();   // exploration component on the player prefab
 
             // an empty scene: the game builds everything at runtime
             if (!File.Exists(ScenePath))

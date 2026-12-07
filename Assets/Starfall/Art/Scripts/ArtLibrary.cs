@@ -1,0 +1,189 @@
+// STARFALL art loader. Models are made in Blender by Tools/Blender/art/*.py and live in
+// Assets/Starfall/Art/Resources/StarfallArt. Every call returns null when a model is missing so callers keep
+// their procedural fallback. Materials are rebuilt here as HDRP/Lit from the slot names (SFA_*) of the FBX.
+using System.Collections.Generic;
+using Starfall.Gen;
+using UnityEngine;
+using UnityEngine.Rendering.HighDefinition;
+
+namespace Starfall.Art
+{
+    public static class ArtLibrary
+    {
+        public const string Root = "StarfallArt/";
+        static readonly Dictionary<string, GameObject> models = new();
+        static readonly Dictionary<string, Material> mats = new();
+        static readonly Dictionary<string, Texture2D> texs = new();
+
+        // faction paint: (painted band, sail tint, hull wood tint)
+        static readonly Dictionary<Faction, (Color paint, Color sail, Color wood)> Paint = new()
+        {
+            { Faction.Livre, (Hex(0x2b6f8a), Hex(0xfff0d8), Color.white) },
+            { Faction.Coroa, (Hex(0x2a4a9a), Hex(0xf2f4ff), Hex(0xf2e6dc)) },
+            { Faction.Companhia, (Hex(0xb03a2e), Hex(0xfff2dc), Hex(0xf6e2cc)) },
+            { Faction.Irmandade, (Hex(0x6a1f2a), Hex(0x8a6a7a), Hex(0x9a7a6a)) },
+        };
+        static Color Hex(uint h) => Colors.Hex(h);
+
+        // ------------------------------------------------------------------ models
+        public static GameObject Model(string path)
+        {
+            if (!models.TryGetValue(path, out var go)) { go = Resources.Load<GameObject>(Root + path); models[path] = go; }
+            return go;
+        }
+
+        public static string ShipModelName(ShipClass cls)
+        {
+            string n = cls.ToString();
+            if (Model("Ships/" + n) != null) return n;
+            return cls switch { ShipClass.Bote => "Bote", ShipClass.Chalupa => "Chalupa", _ => "Galeao" };
+        }
+
+        /// <summary>Full ship model in metres, bow at -Z, pivot at design origin x scale. Null if missing.</summary>
+        public static ShipArt Ship(ShipClass cls, Faction faction, Transform parent, float metresPerUnit)
+        {
+            var asset = Model("Ships/" + ShipModelName(cls));
+            if (asset == null) return null;
+            var holder = new GameObject("Modelo (arte)");
+            holder.transform.SetParent(parent, false);
+            var inst = Object.Instantiate(asset, holder.transform, false);
+            inst.name = asset.name;
+            var art = holder.AddComponent<ShipArt>();
+            art.Init(inst.transform, metresPerUnit);
+            ApplyMaterials(inst, faction);
+            art.CollectRenderers();
+            return art;
+        }
+
+        public static GameObject Cannon(Transform parent) => Spawn("Weapons/Canhao", parent, Faction.Livre);
+        public static GameObject Weapon(string name, Transform parent) => Spawn("Weapons/" + name, parent, Faction.Livre);
+        public static GameObject Port(string piece, Transform parent) => Spawn("Port/" + piece, parent, Faction.Livre);
+
+        /// <summary>Animated character: "Pirata", "Tripulante", "Mercador", "Guarda", "Taberneiro", "Pirata_F"...</summary>
+        public static CharacterArt Character(string kind, Transform parent)
+        {
+            var go = Spawn("Characters/" + kind, parent, Faction.Livre);
+            if (go == null) return null;
+            var ca = go.AddComponent<CharacterArt>();
+            ca.Init();
+            return ca;
+        }
+
+        static GameObject Spawn(string path, Transform parent, Faction f)
+        {
+            var asset = Model(path);
+            if (asset == null) return null;
+            var go = Object.Instantiate(asset, parent, false);
+            go.name = asset.name;
+            ApplyMaterials(go, f);
+            return go;
+        }
+
+        // ------------------------------------------------------------------ materials
+        static Texture2D Tex(string name)
+        {
+            if (!texs.TryGetValue(name, out var t)) { t = Resources.Load<Texture2D>(Root + "Textures/" + name); texs[name] = t; }
+            return t;
+        }
+
+        public static void ApplyMaterials(GameObject go, Faction f)
+        {
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                var shared = r.sharedMaterials;
+                for (int i = 0; i < shared.Length; i++)
+                {
+                    if (shared[i] == null) continue;
+                    string n = shared[i].name;
+                    int cut = n.IndexOf(' '); if (cut > 0) n = n.Substring(0, cut);
+                    int dot = n.IndexOf('.'); if (dot > 0) n = n.Substring(0, dot);
+                    var m = Get(n, f, shared[i]);
+                    if (m != null) shared[i] = m;
+                }
+                r.sharedMaterials = shared;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            }
+        }
+
+        public static Material Get(string slot, Faction f, Material original = null)
+        {
+            string key = slot + "/" + (int)f;
+            if (mats.TryGetValue(key, out var cached)) return cached;
+            var p = Paint[f];
+            Material m = slot switch
+            {
+                "SFA_HullWood" => Textured("SFA_HullWood", p.wood, .3f, 0),
+                "SFA_Deck" => Textured("SFA_Deck", Color.white, .2f, 0),
+                "SFA_DarkWood" => Textured("SFA_DarkWood", Color.white, .35f, 0),
+                "SFA_Spar" => Textured("SFA_Spar", Color.white, .3f, 0),
+                "SFA_Paint" => Textured("SFA_Paint", p.paint, .5f, 0),
+                "SFA_Brass" => Textured("SFA_Brass", Color.white, .7f, 1),
+                "SFA_Iron" => Textured("SFA_Iron", Color.white, .5f, .9f),
+                "SFA_Rope" => Textured("SFA_Rope", Color.white, .1f, 0),
+                "SFA_Leather" => Textured("SFA_Leather", Color.white, .35f, 0),
+                "SFA_SolarSail" => Sail(p.sail, f == Faction.Irmandade ? .35f : 1f),
+                "SFA_Glass" => Emissive(new Color(.25f, .14f, .05f), new Color(1f, .62f, .28f) * .9f),
+                "SFA_Lantern" => Emissive(new Color(1f, .85f, .55f), new Color(1f, .78f, .45f) * 1.3f),
+                "SFA_EngineCore" => Emissive(new Color(.3f, .6f, 1f), new Color(.45f, .75f, 1f) * 1.8f),
+                "SFA_Caulk" => Mats.Lit(new Color(.05f, .035f, .025f), .1f),
+                "SFA_Cloth" => Mats.Lit(original ? original.color : new Color(.5f, .1f, .08f), .15f),
+                _ => null,
+            };
+            if (m == null && original != null && slot.StartsWith("SFC_")) m = CharacterMat(slot, original);
+            if (m != null) m.name = key;
+            mats[key] = m;
+            return m;
+        }
+
+        static Material Textured(string stem, Color tint, float smooth, float metal)
+        {
+            var a = Tex(stem + "_A");
+            var m = Mats.Lit(tint, smooth, metal, a);
+            var n = Tex(stem + "_N");
+            if (n) { m.SetTexture("_NormalMap", n); m.SetFloat("_NormalScale", 1f); }
+            var mk = Tex(stem + "_M");
+            if (mk)
+            {
+                m.SetTexture("_MaskMap", mk);
+                m.SetFloat("_MetallicRemapMin", 0); m.SetFloat("_MetallicRemapMax", metal > 0 ? 1 : 0);
+                m.SetFloat("_SmoothnessRemapMin", 0); m.SetFloat("_SmoothnessRemapMax", 1);
+                m.SetFloat("_AORemapMin", 0); m.SetFloat("_AORemapMax", 1);
+            }
+            HDMaterial.ValidateMaterial(m);
+            return m;
+        }
+
+        static Material Emissive(Color baseCol, Color hdr)
+        {
+            var m = Mats.Lit(baseCol, .6f);
+            Mats.SetEmissive(m, hdr);
+            return m;
+        }
+
+        /// <summary>Solar sails: woven canvas with thin-film cells and golden veins that glow (ShipArt animates the glow).</summary>
+        static Material Sail(Color tint, float glow)
+        {
+            var m = Textured("SFA_SolarSail", tint, .25f, 0);
+            m.SetFloat("_DoubleSidedEnable", 1);
+            m.SetFloat("_DoubleSidedNormalMode", 1);   // mirror
+            var e = Tex("SFA_SolarSail_E");
+            Mats.SetEmissive(m, new Color(1f, .72f, .38f) * (.35f * glow), e);
+            HDMaterial.ValidateMaterial(m);
+            return m;
+        }
+
+        static Material CharacterMat(string slot, Material original)
+        {
+            // character slots keep their imported albedo texture (Quaternius atlases), rebuilt as HDRP/Lit
+            var tex = original.HasProperty("_BaseColorMap") ? original.GetTexture("_BaseColorMap") : original.mainTexture;
+            var col = original.HasProperty("_BaseColor") ? original.GetColor("_BaseColor") : original.color;
+            float smooth = slot.Contains("Metal") || slot.Contains("Brass") ? .65f : slot.Contains("Leather") ? .35f : slot.Contains("Skin") ? .4f : .2f;
+            float metal = slot.Contains("Metal") || slot.Contains("Brass") ? 1 : 0;
+            var m = Mats.Lit(col, smooth, metal, tex);
+            if (slot.Contains("Glow")) Mats.SetEmissive(m, new Color(.5f, .8f, 1f) * 1.5f);
+            return m;
+        }
+
+        public static Material SailMaterial(Faction f) => Get("SFA_SolarSail", f);
+    }
+}

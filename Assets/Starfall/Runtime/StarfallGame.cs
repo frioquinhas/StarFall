@@ -18,6 +18,8 @@ namespace Starfall
     {
         public static StarfallGame Instance { get; private set; }
         public static string PlayerName = "Pirata";
+        /// <summary>True while a game panel (inventory, lore) owns the mouse: input is blocked and the cursor stays free.</summary>
+        public static bool OverlayOpen;
 
         NetworkManager nm; UnityTransport utp; Universe universe; Hud hud;
         GameObject piratePrefab, shipPrefab, universePrefab;
@@ -34,6 +36,8 @@ namespace Starfall
         void Awake()
         {
             Instance = this; DontDestroyOnLoad(gameObject);
+            gameObject.AddComponent<KeepPlace>(); FloatingOrigin.Track(gameObject); FloatingOrigin.Reset();
+            gameObject.AddComponent<FloatingOriginDriver>().Focus = () => PirateNet.Local != null && PirateNet.Local.IsSpawned ? PirateNet.Local.transform.position : (Vector3?)null;
             Application.targetFrameRate = 144;
             SetupCamera();
             universe = gameObject.AddComponent<Universe>();
@@ -72,7 +76,7 @@ namespace Starfall
 
         void SetupNetwork()
         {
-            var go = new GameObject("Rede"); DontDestroyOnLoad(go);
+            var go = new GameObject("Rede"); DontDestroyOnLoad(go); go.AddComponent<KeepPlace>();
             utp = go.AddComponent<UnityTransport>();
             nm = go.AddComponent<NetworkManager>();
             // a NetworkManager added from code has no config yet (the inspector normally creates it)
@@ -172,7 +176,7 @@ namespace Starfall
         void Leave()
         {
             inGame = false; paused = false; shipsGiven = 0;
-            universe.StopAllCoroutines(); StopAllCoroutines(); universe.Clear();
+            universe.StopAllCoroutines(); StopAllCoroutines(); universe.Clear(); FloatingOrigin.Reset();
             hud?.ShowMenu(); Cursor.lockState = CursorLockMode.None; Cursor.visible = true; GameInput.Blocked = false;
         }
 
@@ -186,8 +190,8 @@ namespace Starfall
         {
             if (hud == null) return;
             if (inGame && Input.GetKeyDown(KeyCode.Escape)) SetPaused(!paused);
-            GameInput.Blocked = !inGame || paused;
-            if (inGame && !paused && Cursor.lockState != CursorLockMode.Locked && Input.GetMouseButtonDown(0)) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
+            GameInput.Blocked = !inGame || paused || OverlayOpen;
+            if (inGame && !paused && !OverlayOpen && Cursor.lockState != CursorLockMode.Locked && Input.GetMouseButtonDown(0)) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
         }
 
         // ---------- server ----------

@@ -33,7 +33,7 @@ namespace Starfall.World
         readonly List<(Transform t, float size)> billboards = new();
         Mesh rockMesh; Material rockMat; readonly List<Matrix4x4[]> rockBatches = new();
 
-        void Awake() { Instance = this; }
+        void Awake() { Instance = this; FloatingOrigin.Shifted += d => Port?.Shift(d); }
 
         /// <summary>The star of this system (null before the system is built).</summary>
         public Body Star => Bodies.Find(b => b.IsStar);

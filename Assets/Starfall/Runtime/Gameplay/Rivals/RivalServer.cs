@@ -29,6 +29,9 @@ namespace Starfall.Gameplay.Rivals
         /// <summary>Raised when a stolen ship is won back (for the ship system to respawn it): player id, original spec.</summary>
         public static event System.Action<string, ShipSpec> ShipRecovered;
 
+        /// <summary>Hands a ship to a player through the same path as a recovered ship (quest rewards use this).</summary>
+        internal static void GiveShip(string playerId, ShipSpec spec) => ShipRecovered?.Invoke(playerId, spec);
+
         readonly Dictionary<string, Vector3> warnedAt = new();
         readonly Dictionary<string, (string captain, ShipSpec spec)> stolen = new();   // ship record id -> who took it
         double lastCheck;

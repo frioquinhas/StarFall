@@ -12,7 +12,7 @@ namespace Starfall.Gameplay.Quests
         {
             Pattern.ConvoyRaid => 9000, Pattern.ShipTheftContract => 7000, Pattern.Rescue => 6000,
             Pattern.MonsterHunt => 8000, Pattern.LostTreasure => 10000, Pattern.Smuggling => 4500,
-            Pattern.Investigation => 5000, Pattern.Rebellion => 7500, _ => 6500
+            Pattern.Investigation => 5000, Pattern.Rebellion => 7500, Pattern.BountyHunt => 8500, _ => 6500
         };
 
         public static string Title(Pattern p) => p switch
@@ -25,6 +25,7 @@ namespace Starfall.Gameplay.Quests
             Pattern.Smuggling => "[Carga quente|Contrabando|Entrega discreta]: {good} para {far}",
             Pattern.Investigation => "[O que aconteceu em|O silêncio de|As cinzas de] {loc}",
             Pattern.Rebellion => "[Revolta|Bandeira livre|Correntes partidas] em {loc}",
+            Pattern.BountyHunt => "[Procurado|Prémio|Cabeça a prémio]: {target_name}",
             _ => "[Duelo|Ajuste de contas|Encontro marcado] com {rival}"
         };
 
@@ -38,6 +39,7 @@ namespace Starfall.Gameplay.Quests
             Pattern.Smuggling => "{opp} [proibiu|taxou até ao osso|confiscou] {good} em {far}. {giver} tem a carga e precisa de alguém [rápido|discreto|sem medo de bloqueios].",
             Pattern.Investigation => "{loc} [calou-se há dias|ardeu numa noite|ficou vazia de um dia para o outro]. {giver} quer saber quem foi e [porquê|quem vai pagar|onde estão os colonos].",
             Pattern.Rebellion => "{opp} [aperta|sufoca|explora] os colonos de {loc}. {giver} organiza uma revolta e precisa de [armas|um capitão|alguém que não tenha nada a perder].",
+            Pattern.BountyHunt => "{party} pôs um prémio pela cabeça de {target}. Foi visto pela última vez perto de {loc}. [Vivo ou morto.|O prémio paga-se à entrega.|Não és o único caçador atrás dele.]",
             _ => "{rival} [jurou afundar-te|diz que és um grumete com sorte|quer o teu lugar na Irmandade]. [Marcou encontro|Espera-te|Desafia-te] em {loc}."
         };
 
@@ -106,6 +108,13 @@ namespace Starfall.Gameplay.Quests
                     b.Step(b.O(Defeat, "Sabotar a guarnição de {opp}", "garrison", count: 3),
                            b.O(Board, "Infiltrar a guarnição e abrir os portões", "garrison", a: Approach.Stealth));
                     b.Step(b.O(Defend, "Defender {loc} da frota de resposta", "relief-fleet", count: 3));
+                    break;
+                case Pattern.BountyHunt:
+                    b.Step(b.O(Talk, "Saber o paradeiro de {target_name} em {port}", contact, a: Approach.Talk),
+                           b.O(GoTo, "Procurar {target_name} perto de {loc}"));
+                    b.Step(b.O(Defeat, "Derrotar {target_name}", target),
+                           b.O(Board, "Abordar a nave de {target_name} e prendê-lo", target, a: Approach.Stealth));
+                    b.Step(b.O(Deliver, "Entregar a prova a {party} em {port}", "bounty-proof", IdOf(b, ctx, "port", loc)));
                     break;
                 default: // CaptainDuel
                     b.Step(b.O(GoTo, "Ir ao encontro em {loc}"));
@@ -183,6 +192,7 @@ namespace Starfall.Gameplay.Quests
                 case Pattern.LostTreasure: win.Add(Effect.Fact(FactKinds.TreasureTaken, loc.Id)); win.Add(Effect.Item(b.Quest.Legendary ? "legendary-artifact" : "treasure-chest")); break;
                 case Pattern.Rebellion: win.Add(Effect.Fact(FactKinds.ColonyFreed, loc.Id, t.Opponent.ToString())); break;
                 case Pattern.CaptainDuel: win.Add(Effect.Kill(b.Cast(Role.Rival))); break;
+                case Pattern.BountyHunt: win.Add(Effect.Fact(Law.LawFacts.BountyClaimed, t.Subject)); if (!t.Subject.StartsWith("client:")) win.Add(Effect.Kill(t.Subject)); break;
             }
             b.Outcome("success", "[Missão cumprida.|Feito.|O teu nome corre pelos portos.] {giver} paga o combinado.", win.ToArray());
 

@@ -232,7 +232,7 @@ namespace Starfall.Gameplay.Quests
         }
 
         /// <summary>Copies a template so each player has separate progress. Money shares are resolved here.</summary>
-        static Quest Copy(Quest t)
+        internal static Quest Copy(Quest t)
         {
             var q = new Quest
             {
