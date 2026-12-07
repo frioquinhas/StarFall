@@ -39,7 +39,7 @@ def convert(src_dir, name, metal_default=0.0, tint=(1, 1, 1), smooth_bias=0.0):
     arm = find(d, "_arm")
     rough = find(d, "rough")
     ao = find(d, "_ao", "ambientocclusion")
-    met = find(d, "metal")
+    met = find(d, "_metal")
     if not col: print("no albedo in", d); return
     a = load(col) * np.array(tint, np.float32)
     save(a, name + "_A.png")
