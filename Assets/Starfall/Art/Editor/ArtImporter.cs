@@ -22,6 +22,9 @@ namespace Starfall.EditorTools
             ti.wrapMode = TextureWrapMode.Repeat;
             ti.maxTextureSize = 2048;
             ti.textureCompression = TextureImporterCompression.CompressedHQ;
+            string lower = n.ToLowerInvariant();
+            if (lower.Contains("_nor_gl") || lower.Contains("_normal")) { ti.textureType = TextureImporterType.NormalMap; ti.sRGBTexture = false; return; }   // Poly Haven props
+            if (lower.Contains("_arm") || lower.Contains("_rough") || lower.Contains("_metal") || lower.Contains("_ao")) { ti.textureType = TextureImporterType.Default; ti.sRGBTexture = false; return; }
             if (n.EndsWith("_N")) { ti.textureType = TextureImporterType.NormalMap; ti.sRGBTexture = false; }
             else if (n.EndsWith("_M")) { ti.textureType = TextureImporterType.Default; ti.sRGBTexture = false; ti.alphaSource = TextureImporterAlphaSource.FromInput; }
             else { ti.textureType = TextureImporterType.Default; ti.sRGBTexture = true; }
