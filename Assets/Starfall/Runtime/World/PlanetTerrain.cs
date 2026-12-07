@@ -111,19 +111,81 @@ namespace Starfall.World
             public GameObject Go; public Task<ChunkData> Job; public Node[] Kids;
             public bool Ready => Go != null;
         }
-        sealed class ChunkData { public Vector3[] V, N; public Vector2[] UV; public int[] I; public Vector3 Origin; }
+        sealed class ChunkData { public Vector3[] V, N; public Vector2[] UV, UV2; public int[] I; public Vector3 Origin; }
 
         public static PlanetLod Attach(Body b, Material surfaceMat, Renderer baseSphere)
         {
             if (!PlanetTerrain.Has(b)) return null;
             var go = new GameObject("Terreno LOD"); go.transform.SetParent(b.T, false);
             var chunks = new GameObject("Pedaços"); chunks.transform.SetParent(go.transform, false); chunks.SetActive(false);
-            var l = go.AddComponent<PlanetLod>(); l.body = b; l.mat = surfaceMat; l.baseSphere = baseSphere; l.holder = chunks.transform;
+            var l = go.AddComponent<PlanetLod>(); l.body = b; l.mat = DetailMaterial(surfaceMat); l.baseSphere = baseSphere; l.holder = chunks.transform;
             all.Add(l);
             return l;
         }
 
         void OnDestroy() { all.Remove(this); }
+
+        // ---- close-up ground detail: HDRP Lit detail map on UV1 (metres on the cube face), so the planet albedo
+        // gets grain, pebbles and small bumps up close instead of a smooth smear of the planet-wide texture
+        public const float DetailTile = 7f;   // metres per repeat of the detail texture
+        static Texture2D detailTex;
+
+        static Material DetailMaterial(Material surface)
+        {
+            try
+            {
+                var m = new Material(surface) { name = surface.name + " (terreno)" };
+                m.SetTexture("_DetailMap", DetailTexture());
+                m.SetFloat("_UVDetail", 1);   // UV1
+                m.SetVector("_UVDetailsMappingMask", new Vector4(0, 1, 0, 0));
+                m.SetTextureScale("_DetailMap", Vector2.one);
+                m.SetFloat("_DetailAlbedoScale", 1.1f); m.SetFloat("_DetailNormalScale", 1.2f); m.SetFloat("_DetailSmoothnessScale", .6f);
+                m.EnableKeyword("_DETAIL_MAP");
+                UnityEngine.Rendering.HighDefinition.HDMaterial.ValidateMaterial(m);
+                return m;
+            }
+            catch (System.Exception e) { Debug.LogWarning("[Starfall] terreno sem detalhe: " + e.Message); return surface; }
+        }
+
+        // tileable fbm: R = albedo (0.5 neutral), G/A = normal y/x, B = smoothness (0.5 neutral). Linear, mipmapped.
+        static Texture2D DetailTexture()
+        {
+            if (detailTex) return detailTex;
+            const int S = 512;
+            var h = new float[S * S];
+            var rng = new System.Random(7177);
+            int[] periods = { 4, 8, 16, 32, 64, 128 };
+            float[] amps = { .5f, .35f, .25f, .18f, .12f, .07f };
+            for (int o = 0; o < periods.Length; o++)
+            {
+                int P = periods[o]; var lat = new float[P * P];
+                for (int i = 0; i < lat.Length; i++) lat[i] = (float)rng.NextDouble() * 2 - 1;
+                for (int y = 0; y < S; y++)
+                    for (int x = 0; x < S; x++)
+                    {
+                        float fx = x * (float)P / S, fy = y * (float)P / S; int x0 = (int)fx, y0 = (int)fy;
+                        float tx = fx - x0, ty = fy - y0; tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+                        int x1 = (x0 + 1) % P, y1 = (y0 + 1) % P;
+                        float a = Mathf.Lerp(lat[y0 * P + x0], lat[y0 * P + x1], tx), c = Mathf.Lerp(lat[y1 * P + x0], lat[y1 * P + x1], tx);
+                        float v = Mathf.Lerp(a, c, ty);
+                        if (o == 3) v = 1 - Mathf.Abs(v) * 2;   // a ridged octave: little cracks and pebbles
+                        h[y * S + x] += v * amps[o];
+                    }
+            }
+            var px = new Color32[S * S];
+            for (int y = 0; y < S; y++)
+                for (int x = 0; x < S; x++)
+                {
+                    float c = h[y * S + x];
+                    float dx = h[y * S + (x + 1) % S] - h[y * S + (x + S - 1) % S], dy = h[((y + 1) % S) * S + x] - h[((y + S - 1) % S) * S + x];
+                    var n = new Vector3(-dx * 6f, -dy * 6f, 1).normalized;
+                    byte B(float f) => (byte)Mathf.Clamp(Mathf.RoundToInt(f * 255), 0, 255);
+                    px[y * S + x] = new Color32(B(.5f + c * .32f), B(n.y * .5f + .5f), B(.5f - c * .25f), B(n.x * .5f + .5f));
+                }
+            detailTex = new Texture2D(S, S, TextureFormat.RGBA32, true, true) { name = "Detalhe do terreno", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 8 };
+            detailTex.SetPixels32(px); detailTex.Apply(true, true);
+            return detailTex;
+        }
 
         Node Make(int face, Vector2 c, float s, int depth)
         {
@@ -216,7 +278,7 @@ namespace Starfall.World
             if (n.Job.IsFaulted) { Debug.LogException(n.Job.Exception); n.Job = null; return; }
             var data = n.Job.Result; n.Job = null;
             var mesh = new Mesh { name = "chunk" };
-            mesh.SetVertices(data.V); mesh.SetNormals(data.N); mesh.SetUVs(0, data.UV); mesh.SetTriangles(data.I, 0); mesh.RecalculateBounds(); mesh.RecalculateTangents();
+            mesh.SetVertices(data.V); mesh.SetNormals(data.N); mesh.SetUVs(0, data.UV); mesh.SetUVs(1, data.UV2); mesh.SetTriangles(data.I, 0); mesh.RecalculateBounds(); mesh.RecalculateTangents();
             var go = new GameObject("c"); go.transform.SetParent(holder, false); go.transform.localPosition = data.Origin;
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = mat;
@@ -227,7 +289,8 @@ namespace Starfall.World
         static ChunkData BuildData(Body b, int face, Vector2 c, float s, float skirt)
         {
             int n = Res + 1, inner = n * n, ring = 4 * Res;
-            var V = new Vector3[inner + ring]; var N = new Vector3[inner + ring]; var UV = new Vector2[inner + ring];
+            var V = new Vector3[inner + ring]; var N = new Vector3[inner + ring]; var UV = new Vector2[inner + ring]; var UV2 = new Vector2[inner + ring];
+            float metre = b.Radius / DetailTile;
             var origin = Dir(face, c.x, c.y) * b.Radius;
             float step = 2f * s / Res;
             var dirs = new Vector3[inner]; var hs = new float[inner];
@@ -237,6 +300,7 @@ namespace Starfall.World
                     int k = j * n + i; float u = c.x - s + i * step, v = c.y - s + j * step;
                     var d = Dir(face, u, v); float h = PlanetTerrain.Height(b, d);
                     dirs[k] = d; hs[k] = h; V[k] = d * h - origin;
+                    UV2[k] = new Vector2(u * metre, v * metre);
                 }
             // normals from neighbouring samples (one step out at the borders, so chunks shade seamlessly)
             for (int j = 0; j < n; j++)
@@ -281,7 +345,7 @@ namespace Starfall.World
             for (int e = 0; e < ring; e++)
             {
                 int src = border[e], k = inner + e;
-                V[k] = V[src] - dirs[src] * skirt; N[k] = N[src]; UV[k] = UV[src];
+                V[k] = V[src] - dirs[src] * skirt; N[k] = N[src]; UV[k] = UV[src]; UV2[k] = UV2[src];
             }
             for (int e = 0; e < ring; e++)
             {
@@ -289,7 +353,7 @@ namespace Starfall.World
                 I.Add(a); I.Add(bb); I.Add(a2); I.Add(bb); I.Add(b2); I.Add(a2);
                 I.Add(a); I.Add(a2); I.Add(bb); I.Add(bb); I.Add(a2); I.Add(b2);   // both windings: skirts never vanish
             }
-            return new ChunkData { V = V, N = N, UV = UV, I = I.ToArray(), Origin = origin };
+            return new ChunkData { V = V, N = N, UV = UV, UV2 = UV2, I = I.ToArray(), Origin = origin };
         }
     }
 }

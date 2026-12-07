@@ -57,7 +57,7 @@ namespace Starfall.Gen
                 {
                     float lon = x / (float)W * Mathf.PI * 2, dx = cl * Mathf.Cos(lon), dy = sl, dz = cl * Mathf.Sin(lon);
                     int o = y * W + x;
-                    Vector3 c; float smooth = .15f;
+                    Vector3 c; float smooth = .15f, detail = 0;   // detail: HDRP detail-map mask (land only)
                     if (gas)
                     {
                         float warp = n.Fbm(dx * 2, dy * 2, dz * 2, 4) * .6f;
@@ -77,12 +77,12 @@ namespace Starfall.Gen
                         float polar = Mathf.Abs(dy) + n2.Sample(dx * 8, dy * 8, dz * 8) * .08f;
                         if ((P.Type == PlanetType.Verdejante || P.Type == PlanetType.Oceanico) && polar > .82f) c = new Vector3(240, 245, 250);
                         bool water = h < T.Sea;
-                        smooth = water ? .88f : .12f;
+                        smooth = water ? .88f : .12f; detail = water ? 0 : 1;
                         c = new Vector3(c.x * hk, c.y, c.z * (2 - hk));
                         if (volcanic) { float crack = Mathf.Max(0, 1 - Mathf.Abs(n2.Fbm(dx * 4, dy * 4, dz * 4, 4)) * 9); px.Emissive[o] = C(255 * crack, 90 * crack, 20 * crack); }
                     }
                     px.Albedo[o] = C(c.x, c.y, c.z);
-                    px.Mask[o] = C(0, 255, 0, smooth * 255);
+                    px.Mask[o] = C(0, 255, detail * 255, smooth * 255);
                     if (px.Clouds != null)
                     {
                         float v = cn.Fbm(dx * 3 + cn.Sample(dx, sl * 4, dz) * 1.2f, sl * 6, dz * 3, 6) + .5f;

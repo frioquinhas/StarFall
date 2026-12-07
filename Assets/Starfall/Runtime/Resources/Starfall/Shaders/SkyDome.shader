@@ -51,7 +51,7 @@ Shader "Starfall/SkyDome"
         // warm band at the horizon when the sun is low
         float low = 1.0 - saturate(abs(dot(up, sun)) * 3.0);
         col = lerp(col, float3(1.0, 0.55, 0.35), low * exp(-abs(h) * 8.0) * 0.6);
-        float a = _Density * _Day * (h > 0 ? lerp(0.75, 0.97, pow(zen, 0.3)) : 0.85);
+        float a = _Density * _Day * lerp(0.82, 0.97, smoothstep(0.0, 0.6, h));   // continuous across the horizon (no seam)
         return float4(col * _Bright * (0.35 + 0.65 * _Day), a);
     }
     ENDHLSL
