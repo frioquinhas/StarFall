@@ -22,8 +22,10 @@ Shader "Starfall/Ocean"
     CBUFFER_START(UnityPerMaterial)
     float4 _Deep, _Shallow, _Sky, _SunDir, _SunCol;
     float _Fade, _Rough;
-    float4x4 _PlanetW2L, _PlanetL2W;
+    float4x4 _PlanetW2L, _PlanetL2W;   // W2L maps world to planet-local MINUS _Ref (small numbers on 200 km worlds)
+    float4 _Ref;                         // planet-local reference point near the camera
     CBUFFER_END
+    float _Ph0[8];                       // each wave's phase at _Ref, computed in double precision on the CPU
 
     struct Attributes { float3 positionOS : POSITION; };
     struct Varyings { float4 positionCS : SV_POSITION; float3 positionRWS : TEXCOORD0; float3 planetPos : TEXCOORD1; float patchR : TEXCOORD2; float crest : TEXCOORD3; };
@@ -46,7 +48,7 @@ Shader "Starfall/Ocean"
             float kk = 6.2831853 / WL[k];
             float w = sqrt(9.81 * kk);
             float a = WA[k] * (0.4 + _Rough * 1.2) * fade;
-            float ph = dot(p, WD[k]) * kk + t * w + k * 1.7;
+            float ph = dot(p, WD[k]) * kk + _Ph0[k] + t * w + k * 1.7;
             float s = sin(ph);
             float crest = s * 0.5 + 0.5;
             h += a * (crest * crest * 2.0 - 1.0) * 0.8;                    // sharper crests, flatter troughs
@@ -60,8 +62,8 @@ Shader "Starfall/Ocean"
         Varyings o;
         float3 rws = TransformObjectToWorld(v.positionOS);
         float3 absWS = GetAbsolutePositionWS(rws);
-        float3 pl = mul(_PlanetW2L, float4(absWS, 1)).xyz;
-        float3 upL = normalize(pl);
+        float3 pl = mul(_PlanetW2L, float4(absWS, 1)).xyz;     // relative to _Ref
+        float3 upL = normalize(pl + _Ref.xyz);
         float dist = length(rws);
         float3 g;
         float h = Waves(pl, _Time.y, 0, 5, saturate(1.0 - dist / 3000.0), g);
@@ -78,7 +80,7 @@ Shader "Starfall/Ocean"
     float4 Frag(Varyings i) : SV_Target
     {
         float dist = length(i.positionRWS);
-        float3 upL = normalize(i.planetPos);
+        float3 upL = normalize(i.planetPos + _Ref.xyz);
         float3 g;
         Waves(i.planetPos, _Time.y, 0, SF_WAVES, saturate(1.0 - dist / 1500.0), g);
         float3 gT = g - upL * dot(g, upL);
@@ -101,7 +103,7 @@ Shader "Starfall/Ocean"
         float through = saturate(i.crest * 1.2 + 0.2) * pow(saturate(dot(-v, sun) * 0.5 + 0.5), 2.0);
         body += _Shallow.rgb * through * sunLight * 0.12;                        // light through the wave tops
 
-        float foamNoise = sin(i.planetPos.x * 1.7 + sin(i.planetPos.z * 2.3)) * sin(i.planetPos.y * 1.9 + sin(i.planetPos.x * 1.1 + _Time.y));
+        float foamNoise = sin(dot(g, float3(37.0, 41.0, 43.0)) + _Time.y * 0.7);   // from the wave field itself, so it never jumps
         float foam = saturate((i.crest - (0.55 - _Rough * 0.25)) * 3.0) * saturate(foamNoise * 0.5 + 0.7);
         float3 col = lerp(body, sky * day + 0.02, fres) + _SunCol.rgb * spec * day;
         col = lerp(col, (sunLight / 3.14159 + _Sky.rgb * 0.5) * 0.85, foam * 0.8);
