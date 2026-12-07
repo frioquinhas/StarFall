@@ -33,6 +33,14 @@ Shader "Starfall/PaintedFilter"
     TEXTURE2D_X(_PaintSrc);
     float4 _Haze;          // rgb display colour, a = strength (0 in space)
     float _HazeDensity;    // 1 / distance (m)
+    // painted sky (sky pixels only): inside a planet's air a golden-hour gradient, sun glow and painted cumulus;
+    // in space a richer nebula. Set by CinematicLook every frame.
+    float4 _SunDir;        // xyz world direction to the star
+    float4 _Up;            // xyz local up on the planet
+    float4 _Right;         // xyz planet-fixed tangent, w unused
+    float4 _SkyK;          // x = air (0 space .. 1 ground), y = day 0..1, z = cloud cover 0..1, w = space sky boost
+    float4 _SkyTint;       // planet air colour
+    float4 _CloudOff;      // xy camera offset along the tangent plane in cloud units (wrapped to 256)
 
     float3 Col(int2 p)
     {
@@ -48,6 +56,69 @@ Shader "Starfall/PaintedFilter"
     }
 
     float Hash(float2 p) { return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453); }
+
+    // value noise that tiles with period 'per' lattice cells (so the wrapped camera offset never jumps)
+    float VNoise(float2 p, float per)
+    {
+        float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f);
+        float2 i0 = i - per * floor(i / per), i1 = (i + 1) - per * floor((i + 1) / per);
+        float a = Hash(i0), b = Hash(float2(i1.x, i0.y)), c = Hash(float2(i0.x, i1.y)), d = Hash(i1);
+        return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+    }
+    float Fbm(float2 p)
+    {
+        float s = 0, a = 0.5, per = 256;
+        [unroll] for (int k = 0; k < 5; k++) { s += a * VNoise(p, per); p = p * 2.0 + 17.3; per *= 2; a *= 0.5; }
+        return s / 0.97;
+    }
+
+    // golden-hour sky with sun glow and painted cumulus (display colours: the pass runs after tone mapping)
+    float3 PaintSky(float3 col, float3 dir)
+    {
+        float air = _SkyK.x, day = _SkyK.y;
+        float3 up = _Up.xyz, sun = _SunDir.xyz;
+        float g = dot(dir, up), sd = dot(dir, sun);
+        float sunUp = dot(sun, up);
+        float low = 1.0 - saturate(sunUp * 2.5);                    // 1 near sunrise/sunset: warmer, redder
+        // gradient: violet-blue zenith, warm gold horizon toward the sun, rose-lilac away from it
+        float3 zen = lerp(float3(0.16, 0.30, 0.78), _SkyTint.rgb * 0.7, 0.15);
+        float3 horSun = lerp(float3(1.0, 0.84, 0.60), float3(1.0, 0.62, 0.36), low);
+        float3 horAway = float3(0.96, 0.78, 0.74);   // peach-rose
+        float3 hor = lerp(horAway, horSun, saturate(sd * 0.5 + 0.5));
+        float h = saturate(g);
+        float3 sky = lerp(hor, zen, pow(h, 0.35));
+        sky += float3(1.0, 0.78, 0.48) * pow(saturate(sd), 10.0) * (0.45 + 0.4 * low);
+        sky += float3(1.0, 0.95, 0.85) * pow(saturate(sd), 300.0) * 1.5;
+        // keep what the real sky shows (moons, rings, stars) faintly through the paint
+        float3 painted = lerp(col, sky, 0.85) + max(col - sky, 0) * 0.5;
+        // night: deep violet, the real stars stay
+        float3 night = col * 0.9 + float3(0.03, 0.035, 0.09) * (1.0 - h * 0.5);
+        float3 res = lerp(night, painted, day);
+
+        // painted cumulus on a dome ~1.5 km up, drifting with the camera
+        if (g > 0.0 && _SkyK.z > 0.001)
+        {
+            float3 fwd = normalize(cross(_Right.xyz, up)), rt = normalize(cross(up, fwd));
+            float2 t = float2(dot(dir, rt), dot(dir, fwd)) / (g + 0.22);   // curved dome: less streaking at the horizon
+            float2 q = t * 0.38 + _CloudOff.xy;
+            float n = Fbm(q);
+            float cov = lerp(0.72, 0.42, _SkyK.z);
+            float dens = smoothstep(cov, cov + 0.12, n);   // firm painted edges, puffy cumulus
+            // self-shadow: density a little toward the sun
+            float2 st = float2(dot(sun, rt), dot(sun, fwd));
+            float n2 = Fbm(q + normalize(st + 1e-4) * 0.12);
+            float lit = saturate((n - n2) * 9.0 + 0.5 + (n - cov) * 1.5);
+            float3 cLit = lerp(float3(1.0, 0.93, 0.80), float3(1.0, 0.74, 0.50), low);
+            float3 cShade = float3(0.52, 0.50, 0.72);
+            float3 cc = lerp(cShade, cLit, lit);
+            cc += float3(1.0, 0.80, 0.55) * pow(saturate(sd), 6.0) * 0.5 * (1.0 - dens * 0.5);   // silver lining near the sun
+            cc = lerp(float3(0.10, 0.10, 0.20) + cc * 0.08, cc, day);                           // dim and blue by night
+            float fade = smoothstep(0.0, 0.06, g);
+            cc = lerp(lerp(hor, cc, 0.55), cc, smoothstep(0.0, 0.3, g));   // far clouds melt into the horizon glow
+            res = lerp(res, cc, dens * fade * 0.92);
+        }
+        return lerp(col, res, air);
+    }
 
     // mean and luminance variance of one (r+1)x(r+1) quadrant, sampled every 'step' pixels
     void Quadrant(int2 c, int2 dir, int r, int step, out float3 mean, out float var)
@@ -91,6 +162,21 @@ Shader "Starfall/PaintedFilter"
         float near = min(dc, min(min(dl, dr), min(du, dd)));
         // ---- aerial haze inside a planet's air (sky pixels are left to the sky dome)
         if (dc < 1e6) col = lerp(col, _Haze.rgb, (1.0 - exp(-dc * _HazeDensity)) * _Haze.a);
+        else
+        {
+            // ---- sky pixels: painted sky inside the air, richer nebulae in space
+            float3 pw = ComputeWorldSpacePosition(varyings.positionCS.xy * _ScreenSize.zw, 0.5, UNITY_MATRIX_I_VP);
+            float3 dir = -GetWorldSpaceNormalizeViewDir(pw);
+            if (_SkyK.x > 0.001) col = PaintSky(col, dir);
+            float sp = _SkyK.w * (1.0 - _SkyK.x);
+            if (sp > 0.001)
+            {
+                float l = dot(col, float3(0.299, 0.587, 0.114));
+                float3 rich = max(lerp(l.xxx, col, 1.45) * 1.25, 0);
+                rich = rich / (1.0 + max(rich - 1.0, 0));   // soft shoulder so bright stars do not clip harshly
+                col = lerp(col, rich, sp);
+            }
+        }
 
         if (near < 1e6)
         {

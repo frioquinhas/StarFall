@@ -26,14 +26,17 @@ namespace Starfall.World
         bool castersFixed;
         Color haze; float hazeDensity;
         Fog dayFog; WhiteBalance dayWb; Color sunBase;
+        Vector4 skyK; Vector3 skyUp = Vector3.up, skySun = Vector3.up, skyRight = Vector3.forward; Color skyTint = Color.white; Vector2 cloudOff;
 
         // tuning (kept as fields so they are easy to tweak from the inspector while playing)
-        [Range(0, 1)] public float brush = .55f;
-        public float brushRadius = 2.5f;
-        [Range(0, 1)] public float ink = .65f;
+        [Range(0, 1)] public float brush = .4f;
+        public float brushRadius = 2.2f;
+        [Range(0, 1)] public float ink = .5f;
         public float inkFar = 1500f;
         public float grain = .03f;
         public bool paintedPass = true;
+        [Range(0, 1)] public float cloudCover = .7f;   // painted cumulus inside a planet's air
+        [Range(0, 1)] public float spaceSky = .8f;      // richer, brighter nebulae behind ships in space
         public bool dayShafts = false;   // HDRP volumetric fog darkened everything on the PC (forest-after vs forest-nofog, 2026-12-07): off
 
         public static void Apply(Transform root, VolumeProfile prof, Light sun, Light fill)
@@ -99,7 +102,7 @@ namespace Starfall.World
             if (prof.TryGet<ColorAdjustments>(out var ca)) ca.saturation.Override(20f);
             if (prof.TryGet<Bloom>(out var bloom))
             {
-                bloom.intensity.Override(.1f); bloom.threshold.Override(1.6f); bloom.scatter.Override(.6f);
+                bloom.intensity.Override(.22f); bloom.threshold.Override(1.15f); bloom.scatter.Override(.72f);   // engines, lamps and the star glow like the concept frames (2026-12-07)
                 bloom.tint.Override(new Color(1f, .9f, .78f));
             }
             // daytime air: volumetric fog only for sun shafts in forests and valleys. Uniform density (height range
@@ -159,6 +162,14 @@ namespace Starfall.World
                         day = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-.12f, .25f, Vector3.Dot(up, sunDir)));
                         air = 1 - Mathf.SmoothStep(0, 1, Mathf.Clamp01(alt / top));
                         tint = T.Atmo;
+                        skySun = sunDir;
+                        // planet-fixed tangent frame for the painted clouds; the offset is in cloud units (~2.5 km)
+                        var rt = Vector3.Cross(up, Vector3.forward); if (rt.sqrMagnitude < .01f) rt = Vector3.Cross(up, Vector3.right);
+                        skyRight = rt.normalized;
+                        var fw = Vector3.Cross(skyRight, up);
+                        var rel = cp - b.Center;
+                        float ox = Vector3.Dot(rel, Vector3.Cross(up, fw).normalized) / 2500f, oy = Vector3.Dot(rel, fw.normalized) / 2500f;
+                        cloudOff = new Vector2(ox - 256f * Mathf.Floor(ox / 256f), oy - 256f * Mathf.Floor(oy / 256f));
                     }
                 }
             }
@@ -178,7 +189,7 @@ namespace Starfall.World
                     var dayTint = Color.Lerp(tint, new Color(.92f, .94f, .78f), .7f);   // warm green-gold sky light, not cold blue
                     var nightTint = new Color(.38f, .45f, .95f);
                     fill.color = Color.Lerp(fillColor, Color.Lerp(nightTint, dayTint, day), air);
-                    fill.intensity = Mathf.Lerp(fillIntensity, Mathf.Lerp(1.4f, 2.8f, day), air);   // ~1.75x: shade sides of trunks, rocks and the pirate were near black
+                    fill.intensity = Mathf.Lerp(fillIntensity, Mathf.Lerp(1.4f, 3.8f, day), air);   // ~1.75x: shade sides of trunks, rocks and the pirate were near black
                 }
                 else { fill.color = fillColor; fill.intensity = fillIntensity; }
                 fill.enabled = fill.intensity > .001f;
@@ -186,8 +197,9 @@ namespace Starfall.World
             // haze (display colour, the pass runs after tone mapping): pale air tint by day, deep violet at night
             var dayHaze = Color.Lerp(tint, new Color(1f, .86f, .62f), .72f);   // golden aerial haze by day
             var nightHaze = new Color(.09f, .09f, .2f);
-            haze = Color.Lerp(nightHaze, dayHaze, day); haze.a = air * Mathf.Lerp(.55f, .8f, day);
-            hazeDensity = 1f / 2600f;
+            haze = Color.Lerp(nightHaze, dayHaze, day); haze.a = air * Mathf.Lerp(.15f, .3f, day);   // light touch: the planet's Atmosphere.shader now hazes the terrain too (2026-12-07)
+            hazeDensity = 1f / 5000f;
+            skyUp = up; skyTint = tint; skyK = new Vector4(air, day, cloudCover, spaceSky);
             // sun shafts and a warmer, greener grade only by day inside the air
             float shafts = air * day;
             if (dayFog != null)
@@ -245,6 +257,9 @@ namespace Starfall.World
                 painted.SetFloat("_Brush", brush); painted.SetFloat("_Radius", brushRadius);
                 painted.SetFloat("_Ink", ink); painted.SetFloat("_InkFar", inkFar); painted.SetFloat("_Grain", grain);
                 painted.SetColor("_Haze", haze); painted.SetFloat("_HazeDensity", hazeDensity);
+                painted.SetVector("_SkyK", skyK); painted.SetVector("_Up", skyUp); painted.SetVector("_SunDir", skySun);
+                painted.SetVector("_Right", skyRight); painted.SetColor("_SkyTint", skyTint);
+                painted.SetVector("_CloudOff", cloudOff);
             }
         }
     }
