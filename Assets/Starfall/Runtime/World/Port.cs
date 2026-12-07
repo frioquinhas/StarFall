@@ -250,6 +250,18 @@ namespace Starfall.World
         static void Dress(PortLayout L, Transform root, Rng r)
         {
             var dress = new GameObject("Adereços").transform; dress.SetParent(root, false);
+            // warm town glow: a few big soft lights over the plaza and up the spire, so the port reads from afar
+            // even with the star behind it (the film's ports are always lit like a harbour at dusk)
+            for (int i = 0; i < 5; i++)
+            {
+                var lg = new GameObject("Luz do porto").transform; lg.SetParent(dress, false);
+                float a = i / 4f * Mathf.PI * 2;
+                lg.position = i < 4 ? L.Center + new Vector3(Mathf.Cos(a) * L.RockRadius * .5f, 45, Mathf.Sin(a) * L.RockRadius * .5f) : L.Center + Vector3.up * (L.SpireHeight * .55f);
+                var li = lg.gameObject.AddComponent<Light>(); li.type = LightType.Point;
+                if (!lg.TryGetComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalLightData>(out var hd)) hd = lg.gameObject.AddComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalLightData>();
+                hd.affectsVolumetric = false;
+                li.color = new Color(1f, .7f, .42f); li.intensity = 900000f; li.range = 520f; li.shadows = LightShadows.None;
+            }
             bool Put(string piece, Vector3 world, float yaw, float scale = 1f)
             {
                 var go = ArtLibrary.Port(piece, dress);
