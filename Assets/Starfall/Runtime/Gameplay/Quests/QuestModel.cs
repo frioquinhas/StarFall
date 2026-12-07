@@ -29,7 +29,8 @@ namespace Starfall.Gameplay.Quests
         Mystery,        // a colony was destroyed or vanished
         Oppression,     // a faction crushes a colony
         Rivalry,        // a legendary captain challenges the player
-        Revenge         // a faction or NPC wants payback for something that happened
+        Revenge,        // a faction or NPC wants payback for something that happened
+        Bounty          // a price on someone's head (a rival captain or another player)
     }
 
     [Serializable]
@@ -43,12 +44,13 @@ namespace Starfall.Gameplay.Quests
         public float Weight = 1f;    // how pressing it is
         public string SourceFactId;  // the world fact it came from, if any
         public string ForPlayer;     // personal tension: only offered to this player
+        public int Value;            // money at stake when known (a bounty's amount)
     }
 
     public enum Pattern : byte
     {
         ConvoyRaid, ShipTheftContract, Rescue, MonsterHunt, LostTreasure,
-        Smuggling, Investigation, Rebellion, CaptainDuel
+        Smuggling, Investigation, Rebellion, CaptainDuel, BountyHunt
     }
 
     public enum Role : byte { Giver, Target, Rival, Victim, Contact, Guardian, Culprit }

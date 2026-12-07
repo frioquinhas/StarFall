@@ -75,6 +75,15 @@ namespace Starfall.Gameplay
             Set(playerId, f, s);
         }
 
+        /// <summary>Lowers the wanted level to at most <paramref name="stars"/> (caught by hunters, pardoned, bounty claimed).</summary>
+        public void LowerWanted(string playerId, Faction f, float stars)
+        {
+            var s = Get(playerId, f);
+            if (s.Wanted <= stars) return;
+            s.Wanted = Math.Max(0, stars);
+            Set(playerId, f, s);
+        }
+
         /// <summary>Pays off the wanted level if the faction takes bribes. Returns the price charged, or -1 if refused.</summary>
         public int Bribe(string playerId, Faction f, int baseCostPerStar = 2500)
         {
