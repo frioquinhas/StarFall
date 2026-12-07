@@ -326,7 +326,9 @@ namespace Starfall.Explore
                 for (int k = 0; k < 10; k++) { b.V.Add(b.V[n0 + k]); b.UV.Add(b.UV[n0 + k]); }
                 for (int k = 0; k < 24; k += 3) { b.I.Add(b.I[tri0 + k] + 10); b.I.Add(b.I[tri0 + k + 2] + 10); b.I.Add(b.I[tri0 + k + 1] + 10); }
             }
-            return b.ToMesh("grass", true);
+            // stylized grass: every blade shaded like the ground under it (normals up), so tufts read green instead of black edge-on
+            b.N.Clear(); for (int k = 0; k < b.V.Count; k++) b.N.Add((Vector3.up + b.V[k].normalized * .15f).normalized);
+            return b.ToMesh("grass");
         }
 
         static Mesh Bulbs()
