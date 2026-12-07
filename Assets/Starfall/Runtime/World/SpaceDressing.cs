@@ -139,6 +139,10 @@ namespace Starfall.World
             SpriteKit.Renderer(star, "Coroa suave", SpriteKit.Build(glows, null, starR * 30), gm);
         }
 
+        void OnEnable() { UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += BeforeCamera; }
+        void OnDisable() { UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= BeforeCamera; }
+        void BeforeCamera(UnityEngine.Rendering.ScriptableRenderContext ctx, Camera cam) { if (skyRoot && cam.cameraType == CameraType.Game) skyRoot.position = cam.transform.position; }
+
         void LateUpdate()
         {
             var cam = Camera.main; if (!cam || !skyRoot) return;

@@ -1,0 +1,33 @@
+// Extra camera targets for the editor AutoTest harness: nebula0.., dust0.. (cloud centres) and band/core
+// (a point far along the galactic band or core seen from the home spawn, for sky shots).
+using Starfall.World;
+using UnityEngine;
+
+namespace Starfall.Flight
+{
+    public static class FlightTestHooks
+    {
+        public static bool TryTarget(string name, out Vector3 pivot, out Quaternion frame)
+        {
+            pivot = Vector3.zero; frame = Quaternion.identity;
+            var neb = Nebulae.Instance;
+            if (neb != null && (name.StartsWith("nebula") || name.StartsWith("dust")) && int.TryParse(name.TrimStart("nebuladust".ToCharArray()), out int k))
+            {
+                bool dust = name.StartsWith("dust"); int seen = 0;
+                foreach (var c in neb.Clouds)
+                {
+                    if (c.Dust != dust) continue;
+                    if (seen++ == k) { pivot = c.Center; frame = c.Rotation; return true; }
+                }
+                return false;
+            }
+            var U = Universe.Instance;
+            if (U != null && U.Ready && (name == "core" || name == "band"))
+            {
+                var d = name == "core" ? SkyPainter.GalacticCore(U.Sys) : Vector3.Cross(U.Sys.NebulaBand, SkyPainter.GalacticCore(U.Sys));
+                pivot = U.HomeSpawn(0) + d * 1e5f; frame = Quaternion.LookRotation(d); return true;
+            }
+            return false;
+        }
+    }
+}

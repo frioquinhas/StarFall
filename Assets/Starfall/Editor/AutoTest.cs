@@ -146,7 +146,9 @@ namespace Starfall.EditorTools
                 case "planet":
                     var b = U.Nearest(me ? me.transform.position : Vector3.zero, out _); pivot = b != null ? b.Center : Vector3.zero; break;
                 case "wide": pivot = me ? me.transform.position : Vector3.zero; break;
-                default: pivot = me ? me.transform.position + me.transform.up * 1.6f : Vector3.zero; frame = me && me.Ship ? me.Ship.transform.rotation : Quaternion.identity; break;
+                default:
+                    if (Starfall.Flight.FlightTestHooks.TryTarget(s.Target, out pivot, out frame)) break;
+                    pivot = me ? me.transform.position + me.transform.up * 1.6f : Vector3.zero; frame = me && me.Ship ? me.Ship.transform.rotation : Quaternion.identity; break;
             }
             var rot = frame * Quaternion.Euler(s.Pitch, s.Yaw, 0);
             var pos = pivot - rot * Vector3.forward * dist;
