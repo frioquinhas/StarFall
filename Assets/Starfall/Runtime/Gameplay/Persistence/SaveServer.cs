@@ -161,6 +161,7 @@ namespace Starfall.Gameplay.Persistence
                 var t = chain?.Quests.Find(x => x.Id == id);
                 if (t != null) return StoryCampaign.Copy(t);
             }
+            if (id.StartsWith("rank:") && Ranks.RankServer.Instance) return Ranks.RankServer.Instance.Template(id);
             return null;
         }
 
@@ -212,7 +213,7 @@ namespace Starfall.Gameplay.Persistence
             p.Completed.AddRange(j.Completed);
             foreach (var q in j.Active)
             {
-                if (!q.Id.StartsWith("story:") && !q.Id.StartsWith("side:")) continue;
+                if (!q.Id.StartsWith("story:") && !q.Id.StartsWith("side:") && !q.Id.StartsWith("rank:")) continue;
                 var a = new ActiveSave { Id = q.Id };
                 foreach (var s in q.Steps) { a.StepDone.Add(s.Done); foreach (var o in s.Options) a.Progress.Add(o.Progress); }
                 p.Active.Add(a);
