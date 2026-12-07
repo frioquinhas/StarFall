@@ -70,9 +70,9 @@ namespace Starfall.Explore
                     {
                         float a = r.Range(0, Mathf.PI * 2), d = r.Range(.1f, .6f) * s;
                         var pos = new Vector3(Mathf.Cos(a) * d, r.Range(.35f, .8f) * s, Mathf.Sin(a) * d);
-                        var rot = Quaternion.Euler(r.Range(-35, 35), r.Range(0, 360), r.Range(-35, 35));
+                        var crot = Quaternion.Euler(r.Range(-35, 35), r.Range(0, 360), r.Range(-35, 35));
                         float h = r.Range(.35f, .9f) * s, w = h * r.Range(.25f, .4f);
-                        ExploreArt.Part(cluster, ExploreArt.Crystal(), ore, pos, rot, new Vector3(w, h, w), false);
+                        ExploreArt.Part(cluster, ExploreArt.Crystal(), ore, pos, crot, new Vector3(w, h, w), false);
                     }
                     if (glows) v.light = ExploreArt.PointLight(t, new Vector3(0, 1.1f, 0), tint, 18, 4.5f);
                     v.lid = cluster;
