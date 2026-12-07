@@ -242,6 +242,9 @@ namespace Starfall.Explore
 
         void HurtPirate(PirateNet p, float dmg, string cause, ulong attacker)
         {
+            // captain talents: Pontaria hits harder, Resistência takes hits better
+            if (attacker != ulong.MaxValue) dmg *= Talents.Damage(attacker);
+            dmg /= Talents.Health(p.OwnerClientId);
             if (p.TryGetComponent(out ExplorerNet en)) en.HurtRpc(dmg, new Unity.Collections.FixedString128Bytes(cause));
             if (attacker != ulong.MaxValue) ConfirmHit(attacker, false);
         }
@@ -254,6 +257,7 @@ namespace Starfall.Explore
         public void DamageCreature(CreatureState c, float dmg, ulong attacker)
         {
             if (c.Act == CreatureAct.Dead) return;
+            dmg *= Talents.Damage(attacker);
             c.Hp -= dmg; c.HurtUntil = Now + .25f;
             if (c.S.Temper == Temper.Docil || c.S.Temper == Temper.Assustadico) c.FleeUntil = Now + 6f;
             else { c.Angry = true; c.Target = attacker; }
@@ -447,5 +451,20 @@ namespace Starfall.Explore
         }
 
         public ulong[] OpenedArray() { var a = new ulong[Opened.Count]; Opened.CopyTo(a); return a; }
+    }
+
+    /// <summary>Reads the captain progression (missions thread). Any failure means no bonus.</summary>
+    static class Talents
+    {
+        public static float Damage(ulong client)
+        {
+            try { return Starfall.Gameplay.Progression.CaptainRules.DamageMultiplier(Starfall.Gameplay.Progression.CaptainServer.For(client)); }
+            catch { return 1f; }
+        }
+        public static float Health(ulong client)
+        {
+            try { return Mathf.Max(.5f, Starfall.Gameplay.Progression.CaptainRules.HealthMultiplier(Starfall.Gameplay.Progression.CaptainServer.For(client))); }
+            catch { return 1f; }
+        }
     }
 }
