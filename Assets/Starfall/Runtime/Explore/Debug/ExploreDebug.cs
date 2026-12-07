@@ -62,9 +62,12 @@ namespace Starfall.Explore
                     body = U.Bodies.Find(b => b.Planet != null && b.Planet.Index == U.Sys.HomePlanet);
                     if (body == null || !CreatureGen.Landable(body.Planet)) body = U.Bodies.Find(b => b.Planet != null && CreatureGen.Landable(b.Planet));
                     PoiCache.Reset(U.Sys.Seed);
-                    int n = PoiGen.CellsPerFace(body.Radius); Poi best = null;
-                    for (int f = 0; f < 6 && best == null; f++) for (int i = 0; i < n && best == null; i++) for (int j = 0; j < n && best == null; j++)
-                        foreach (var poi in PoiCache.Cell(body, new CellKey(f, i, j))) if (poi.Type == type) { best = poi; break; }
+                    // the most sunlit POI of that type, so screenshots are taken in daylight
+                    int n = PoiGen.CellsPerFace(body.Radius); Poi best = null; float bestSun = -2;
+                    var star = U.Star; var sun = star != null ? body.T.InverseTransformDirection(star.Center - body.Center).normalized : Vector3.up;
+                    for (int f = 0; f < 6; f++) for (int i = 0; i < n; i++) for (int j = 0; j < n; j++)
+                        foreach (var poi in PoiCache.Cell(body, new CellKey(f, i, j)))
+                            if (poi.Type == type) { float d = Vector3.Dot(poi.Dir, sun); if (d > bestSun) { bestSun = d; best = poi; } }
                     if (best == null) { Debug.LogWarning("[Starfall] Explore test: no POI of type " + type); return; }
                     var centre = SurfaceQuery.PoiPoint(body, best, Vector3.zero);
                     var stand = SurfaceQuery.PoiPoint(body, best, new Vector3(0, 0, -dist));
