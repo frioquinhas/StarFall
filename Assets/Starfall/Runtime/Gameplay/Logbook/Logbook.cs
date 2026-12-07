@@ -140,6 +140,7 @@ namespace Starfall.Gameplay.Screens
                         Progression.CaptainServer.Instance.Spend(sender, (Progression.Talent)t);
                     break;
                 case "fit" when a.Length > 1: Fit(sender, a[1]); break;
+                case "map" when a.Length > 1: BuyMap(sender, a[1]); break;
             }
             Reply(sender, BuildView(sender));
         }
@@ -241,6 +242,16 @@ namespace Starfall.Gameplay.Screens
             if (!portOf.TryGetValue(player, out var port)) { GameplayServer.Notify(player, "Só num porto ou estação."); return; }
             var loc = QuestServer.Instance.Context.Find(port);
             if (loc != null) yard.Buy(sender, (Shipyard.Fitting)f, port, loc.Controller);
+        }
+
+        void BuyMap(ulong sender, string gradeText)
+        {
+            var maps = Treasure.MapServer.Instance;
+            string player = GameplayServer.PlayerId(sender);
+            if (!maps || !int.TryParse(gradeText, out int g) || g < 0 || g > 2) return;
+            if (!portOf.TryGetValue(player, out var port)) return;
+            var loc = QuestServer.Instance.Context.Find(port);
+            if (loc != null) maps.Buy(sender, (Treasure.MapGrade)g, loc.Controller);
         }
 
         void Sold(ulong sender, string itemText, string countText)
@@ -358,6 +369,9 @@ namespace Starfall.Gameplay.Screens
                         var p = WithPerk(player, loc.Controller, p0);
                         Line(sb, "M", p.Item.ToString(), Starfall.Explore.ItemDb.Get(p.Item)?.Name ?? "?", p.Buy.ToString(), p.Sell.ToString());
                     }
+                    if (Treasure.MapServer.Instance)
+                        foreach (var (grade, price) in Treasure.MapServer.ForSale(loc.Controller))
+                            Line(sb, "K", ((int)grade).ToString(), Treasure.MapRules.GradeLabel(grade), price.ToString());
                 }
             }
             if (Shipyard.ShipyardServer.Instance)
@@ -441,7 +455,7 @@ namespace Starfall.Gameplay.Screens
             int shown = 0;
             foreach (var r in rows)
             {
-                if (r[0] != want && !(tab == 3 && r[0] == "R") && !(tab == 4 && r[0] == "T") && !(tab == 5 && r[0] == "N") && !(tab == 6 && r[0] == "W")) continue;
+                if (r[0] != want && !(tab == 3 && r[0] == "R") && !(tab == 4 && r[0] == "T") && !(tab == 5 && (r[0] == "N" || r[0] == "K")) && !(tab == 6 && r[0] == "W")) continue;
                 shown++;
                 GUILayout.BeginVertical(GUI.skin.box);
                 switch (r[0])
@@ -489,6 +503,13 @@ namespace Starfall.Gameplay.Screens
                         break;
                     case "M":
                         DrawMarketRow(r);
+                        break;
+                    case "K":
+                        GUILayout.BeginHorizontal();
+                        GUILayout.Label($"{r[2]} (velho do balcão, um por dia)", body, GUILayout.Width(380));
+                        GUILayout.Label($"{r[3]} moedas", small, GUILayout.Width(140));
+                        if (GUILayout.Button("Comprar mapa", button, GUILayout.Width(130))) Send("map\u001f" + r[1]);
+                        GUILayout.EndHorizontal();
                         break;
                     case "W":
                         GUILayout.Label($"Estaleiro de {r[1]} ({r[2]})", body);
