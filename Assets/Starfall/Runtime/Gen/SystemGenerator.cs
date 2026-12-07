@@ -105,6 +105,7 @@ namespace Starfall.Gen
                 ("Estrela branca", 0xeef3ff, 440, .14f), ("Gigante azul", 0x9cc4ff, 560, .10f) };
             float x = r.Next(); var st = stars[0];
             foreach (var s in stars) { st = s; if ((x -= s.w) <= 0) break; }
+            st.rad *= Config.PlanetScale;
             sys.Star = new StarInfo { Kind = st.k, Color = Colors.Hex(st.c), Radius = st.rad };
             sys.Name = Name(r) + " " + Name(r);
 
@@ -137,8 +138,8 @@ namespace Starfall.Gen
                 sys.Planets.Add(p);
                 orbit += radius * 3 + r.Range(1400, 3200) + (i == beltAfter ? 2200 : 0);
             }
-            sys.BeltInner = sys.Planets[beltAfter].Orbit + 900;
-            sys.BeltOuter = sys.Planets[beltAfter].Orbit + 1900;
+            sys.BeltInner = sys.Planets[beltAfter].Orbit + sys.Planets[beltAfter].Radius * 2.5f + 900;   // clear of the (big) planet and its moons
+            sys.BeltOuter = sys.BeltInner + 1000;
 
             var neb = Rng.Stream(seed, "nebula");
             var pals = new[] {

@@ -34,7 +34,7 @@ namespace Starfall.World
                 N2 = new Noise(Rng.Stream(seed, "pnoise2" + P.Index)),
                 D = new Noise(Rng.Stream(seed, "pdetail" + P.Index)),
                 R = b.Radius, Sea = T.Sea, Flat = P.Type == PlanetType.Gasoso,
-                Relief = Mathf.Clamp(b.Radius * .015f, 40f, 300f),
+                Relief = Mathf.Clamp(b.Radius * .015f, 40f, 1400f),
                 ToSurface = Quaternion.Inverse(surfaceTilt),
                 Pal = TextureGen.Palette(P.Type), Hk = 1 + P.Hue * .12f, Type = P.Type,
             };
