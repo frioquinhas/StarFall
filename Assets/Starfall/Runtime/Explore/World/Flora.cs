@@ -77,7 +77,6 @@ namespace Starfall.Explore
                     K(Flowers(4), ExploreArt.Foliage(Color.white, ExploreArt.Leaf.Flower, new Color(1f, .9f, .4f)), .01f, .6f, 1.1f, 60, 0, true, 0);
                     K(Mushroom(2), stalkMat, .003f, .25f, .6f, 60, 0, false, .05f, ExploreArt.Plain(new Color(.8f, .12f, .08f), .45f));
                     K(Grass(2), Leaf(new Color(.36f, .6f, .26f)), .45f, .6f, 1.4f, 60, 0, true);
-                    K(Fan(), ExploreArt.Glowing(new Color(.1f, .42f, .48f), new Color(.2f, .9f, 1f), .2f), .0015f, .8f, 2.2f, 160, 0, true);
                     break;
                 case PlanetType.Exotico:
                     K(Mushroom(1), stalkMat, .003f, 4f, 11f, 420, .08f, false, .1f, ExploreArt.Glowing(new Color(.75f, .45f, .9f), new Color(.6f, .3f, 1f), .35f));
@@ -433,7 +432,7 @@ namespace Starfall.Explore
                         if (k.Far != null && dist < 75 && shaftSpots.Count < 24 && hs < .35f)
                         {
                             var side = rot * new Vector3(Mathf.Cos(hs * 40), 0, Mathf.Sin(hs * 40)) * sc * .45f;
-                            shaftSpots.Add((SurfaceQuery.Ground(b, (g + side).normalized), sc * (.18f + hs * .4f), sc * 1.6f));
+                            shaftSpots.Add((SurfaceQuery.Ground(b, (g + side).normalized), sc * (.4f + hs * .5f), sc * 1.6f));   // wide, soft beams
                         }
                     }
                 }
@@ -477,7 +476,7 @@ namespace Starfall.Explore
                 shaftMesh = mb.ToMesh("shaft", true);
                 shaftMat = new Material(ExploreArt.Shaft());
             }
-            shaftMat.SetColor("_UnlitColor", new Color(1f, .86f, .6f) * (.38f * day));
+            shaftMat.SetColor("_UnlitColor", new Color(1f, .86f, .6f) * (.85f * day));
             // plain renderers under the planet (instanced drawing of the additive shader showed nothing)
             if (!shaftRoot || shaftRoot.parent != body.T)
             {
