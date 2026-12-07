@@ -7,7 +7,7 @@ using UnityEngine;
 namespace Starfall.Gen
 {
     public enum PlanetType { Oceanico, Verdejante, Desertico, Gelado, Vulcanico, Exotico, Gasoso, Rochoso }
-    public enum ShipClass : byte { Chalupa, Corveta, Galeao, Fragata }
+    public enum ShipClass : byte { Chalupa, Corveta, Galeao, Fragata, Bote }
     public enum Faction : byte { Livre, Coroa, Companhia, Irmandade }
 
     public sealed class PlanetTypeInfo
@@ -80,6 +80,7 @@ namespace Starfall.Gen
             { ShipClass.Corveta, new ShipClassInfo { Label = "Corveta", Scale = 1f, Masts = 3, Hull = 110, Accel = 58, Turn = 1f, Crew = 14, Value = 26000 } },
             { ShipClass.Galeao,  new ShipClassInfo { Label = "Galeão mercante", Scale = 1.4f, Masts = 3, Hull = 190, Accel = 34, Turn = .6f, Crew = 22, Value = 45000 } },
             { ShipClass.Fragata, new ShipClassInfo { Label = "Fragata da Coroa", Scale = 1.2f, Masts = 3, Hull = 170, Accel = 60, Turn = .9f, Crew = 30, Value = 70000 } },
+            { ShipClass.Bote,    new ShipClassInfo { Label = "Bote salva-vidas", Scale = .3f, Masts = 1, Hull = 30, Accel = 95, Turn = 1.8f, Crew = 2, Value = 1500 } },
         };
 
         static readonly Dictionary<PlanetType, string[]> Lore = new()

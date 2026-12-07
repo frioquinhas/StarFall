@@ -1,5 +1,7 @@
 // A networked ship. Whoever holds the helm owns the object and simulates its flight;
 // when nobody is at the helm the server owns it and keeps it station-keeping.
+// Lifeboats are ships too: while docked they hang from a davit of their mother ship and follow it exactly.
+// Cannons are server-authoritative: clients ask to fire, the server simulates the balls and applies hull damage.
 using System.Collections.Generic;
 using Starfall.Gen;
 using Starfall.Ship;
@@ -29,6 +31,14 @@ namespace Starfall.Net
         public NetworkVariable<ShipSpec> Spec = new(default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public NetworkVariable<ShipState> State = new(default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         public NetworkVariable<ulong> Pilot = new(NoPilot, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<ulong> DockedTo = new(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<byte> DockSlot = new(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<float> Hull = new(100, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        /// <summary>Server only: (attacking ship, ship hit, shooter clientId, damage). For crime and reputation systems.</summary>
+        public static event System.Action<ShipNet, ShipNet, ulong, float> ServerShipHit;
+
+        public const float BallSpeed = 450f, BallDamage = 10f, ReloadTime = 2.5f;
 
         public ShipModel Model { get; private set; }
         public ShipClassInfo Info { get; private set; }
@@ -39,14 +49,68 @@ namespace Starfall.Net
         public bool Cruise { get; private set; }
         public float Speed => Velocity.magnitude;
         public float ThrustLevel => thrust;
+        public bool IsBoat => Spec.Value.Class == (byte)ShipClass.Bote;
+        public bool Disabled => IsSpawned && Hull.Value <= 0.01f;
+        public bool Docked => IsSpawned && DockedTo.Value != 0;
+        public float MaxHull => Info != null ? Info.Hull : 100;
 
         Vector3 vel, ang; Vector2 stick; float thrust; float lastRecv;
+        float[] reload; float lastHit;
 
         public void InitServer(ShipSpec spec, Vector3 pos, Quaternion rot)
         {
             Spec.Value = spec;
+            Hull.Value = SystemGenerator.Classes[(ShipClass)spec.Class].Hull;
             State.Value = new ShipState { Pos = pos, Rot = rot };
             transform.SetPositionAndRotation(pos, rot);
+        }
+
+        /// <summary>Server, before Spawn: hang this boat from a davit of its mother ship.</summary>
+        public void InitDockedServer(ShipNet mother, int slot)
+        {
+            DockedTo.Value = mother.NetworkObjectId; DockSlot.Value = (byte)slot;
+            if (TryDockPose(mother, slot, out var p, out var r)) { State.Value = new ShipState { Pos = p, Rot = r, Vel = mother.Velocity }; transform.SetPositionAndRotation(p, r); }
+        }
+
+        public static bool TryDockPose(ShipNet mother, int slot, out Vector3 pos, out Quaternion rot)
+        {
+            pos = default; rot = Quaternion.identity;
+            if (mother == null || mother.Model == null || slot < 0 || slot >= mother.Model.Davits.Count) return false;
+            var d = mother.Model.Davits[slot];
+            pos = mother.transform.TransformPoint(d.position); rot = mother.transform.rotation * d.rotation;
+            return true;
+        }
+
+        public ShipNet DockMother => DockedTo.Value != 0 && NetworkManager != null && NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(DockedTo.Value, out var no) && no.TryGetComponent(out ShipNet m) ? m : null;
+
+        public static ShipNet BoatAt(ShipNet mother, int slot)
+        {
+            foreach (var s in All) if (s.IsSpawned && s.DockedTo.Value == mother.NetworkObjectId && s.DockSlot.Value == slot) return s;
+            return null;
+        }
+
+        /// <summary>A free davit near this boat, if any (client-side check; the server checks again).</summary>
+        public bool FindDock(out ShipNet mother, out int slot, float range = 22f)
+        {
+            mother = null; slot = -1; float best = range;
+            foreach (var m in All)
+            {
+                if (m == this || m.Model == null || m.IsBoat) continue;
+                for (int i = 0; i < m.Model.Davits.Count; i++)
+                {
+                    if (BoatAt(m, i) != null || !TryDockPose(m, i, out var p, out _)) continue;
+                    float d = Vector3.Distance(transform.position, p);
+                    if (d < best && (Velocity - m.Velocity).magnitude < 30f) { best = d; mother = m; slot = i; }
+                }
+            }
+            return mother != null;
+        }
+
+        public int CannonMask(int side)
+        {
+            int mask = 0; if (Model == null) return 0;
+            for (int i = 0; i < Model.Cannons.Count && i < 31; i++) if (Model.Cannons[i].Side == side) mask |= 1 << i;
+            return mask;
         }
 
         public override void OnNetworkSpawn()
@@ -58,7 +122,13 @@ namespace Starfall.Net
             Model.Root.transform.SetParent(transform, false);
             transform.SetPositionAndRotation(State.Value.Pos, State.Value.Rot);
             vel = State.Value.Vel;
+            reload = new float[Model.Cannons.Count];
             State.OnValueChanged += (_, _) => lastRecv = Time.time;
+            Hull.OnValueChanged += (before, now) =>
+            {
+                if (before > 0.01f && now <= 0.01f && LocalPiloting) Hud.Toast($"A {DisplayName} foi desarvorada! Motores parados até reparar.");
+                if (before <= 0.01f && now > 0.01f && LocalPiloting) Hud.Toast($"Reparações feitas: a {DisplayName} voa outra vez.");
+            };
         }
 
         public override void OnNetworkDespawn() { All.Remove(this); }
@@ -75,8 +145,33 @@ namespace Starfall.Net
         {
             ulong who = rpc.Receive.SenderClientId;
             if (Pilot.Value != NoPilot && Pilot.Value != who) return;
+            if (DockedTo.Value != 0)
+            {
+                // launching a lifeboat: drop it off the davit with a little push away from the hull
+                var m = DockMother;
+                if (m != null)
+                {
+                    var side = Mathf.Sign(m.transform.InverseTransformPoint(transform.position).x);
+                    State.Value = new ShipState { Pos = transform.position, Rot = transform.rotation, Vel = m.Velocity + m.transform.right * side * 5f + m.transform.up * -1.5f };
+                    vel = State.Value.Vel;
+                }
+                DockedTo.Value = 0;
+            }
             Pilot.Value = who;
             if (OwnerClientId != who) NetworkObject.ChangeOwnership(who);
+        }
+
+        /// <summary>The pilot of a lifeboat asks to hang it on a free davit. The helm is released either way.</summary>
+        [Rpc(SendTo.Server)]
+        public void DockRpc(ulong motherId, byte slot, RpcParams rpc = default)
+        {
+            if (Pilot.Value != rpc.Receive.SenderClientId || !IsBoat) return;
+            if (NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(motherId, out var no) && no.TryGetComponent(out ShipNet m) && m != this && !m.IsBoat
+                && BoatAt(m, slot) == null && TryDockPose(m, slot, out var p, out _) && Vector3.Distance(transform.position, p) < 40f)
+            {
+                DockedTo.Value = motherId; DockSlot.Value = slot;
+            }
+            ReleaseHelmServer();
         }
 
         [Rpc(SendTo.Server)]
@@ -98,6 +193,12 @@ namespace Starfall.Net
         {
             if (!IsSpawned) return;
             float dt = Time.deltaTime;
+            if (IsServer) ServerTick(dt);
+            if (DockedTo.Value != 0)
+            {
+                var m = DockMother;
+                if (m != null) { vel = m.Velocity; thrust = 0; AnimateFlames(); return; }
+            }
             if (IsOwner)
             {
                 var inp = LocalPiloting ? ReadPilot(dt) : default;
@@ -117,8 +218,70 @@ namespace Starfall.Net
             AnimateFlames();
         }
 
+        // docked boats are placed after every ship has moved this frame, so they never lag behind at speed
+        void LateUpdate()
+        {
+            if (!IsSpawned || DockedTo.Value == 0) return;
+            var m = DockMother;
+            if (m == null || !TryDockPose(m, DockSlot.Value, out var p, out var r)) return;
+            transform.SetPositionAndRotation(p, r);
+            if (IsOwner) State.Value = new ShipState { Pos = p, Rot = r, Vel = m.Velocity };
+        }
+
+        void ServerTick(float dt)
+        {
+            // a boat whose mother is gone floats free
+            if (DockedTo.Value != 0 && DockMother == null) DockedTo.Value = 0;
+            // crews patch the hull slowly once the shooting stops
+            if (Info != null && Hull.Value < Info.Hull && Time.time - lastHit > 10f)
+                Hull.Value = Hull.Value <= 0.01f ? (Time.time - lastHit > 30f ? Info.Hull * .3f : 0) : Mathf.Min(Info.Hull, Hull.Value + dt * .02f * Info.Hull);
+        }
+
+        // ---------- cannons ----------
+        /// <summary>Ask the server to fire the cannons in mask (bit i = cannon i). aim: optional world direction for a manned gun.</summary>
+        [Rpc(SendTo.Server)]
+        public void FireRpc(int mask, Vector3 aim, RpcParams rpc = default)
+        {
+            ulong who = rpc.Receive.SenderClientId;
+            if (Disabled || Docked || Model == null) return;
+            bool pilot = Pilot.Value == who, gunner = false;
+            if (!pilot && NetworkManager.ConnectedClients.TryGetValue(who, out var cl) && cl.PlayerObject && cl.PlayerObject.TryGetComponent(out PirateNet pn))
+                gunner = pn.State.Value.Mode == PirateMode.Cannon && pn.State.Value.Ship == NetworkObjectId;
+            if (!pilot && !gunner) return;
+            for (int i = 0; i < Model.Cannons.Count && i < 31; i++)
+            {
+                if ((mask & (1 << i)) == 0 || Time.time < reload[i]) continue;
+                reload[i] = Time.time + ReloadTime;
+                var c = Model.Cannons[i];
+                var dir = transform.rotation * c.Dir;
+                if (aim.sqrMagnitude > .01f) dir = Vector3.RotateTowards(dir, aim.normalized, 40f * Mathf.Deg2Rad, 0);
+                var muzzle = transform.TransformPoint(c.Muzzle);
+                var bv = Velocity + dir * BallSpeed;
+                Cannonballs.Fire(this, who, muzzle, bv);
+                ShotFxRpc(muzzle, bv);
+            }
+        }
+
+        public void ApplyHitServer(ShipNet attacker, ulong shooter, Vector3 at, float damage)
+        {
+            lastHit = Time.time;
+            Hull.Value = Mathf.Max(0, Hull.Value - damage);
+            ImpactFxRpc(at, true);
+            ServerShipHit?.Invoke(attacker, this, shooter, damage);
+        }
+
+        [Rpc(SendTo.Everyone)]
+        void ShotFxRpc(Vector3 muzzle, Vector3 ballVel) { if (!Application.isBatchMode) CannonFx.Shot(muzzle, ballVel); }
+
+        [Rpc(SendTo.Everyone)]
+        public void ImpactFxRpc(Vector3 at, bool hitShip) { if (!Application.isBatchMode) CannonFx.Impact(at, hitShip); }
+
         FlightInput ReadPilot(float dt)
         {
+            if (Disabled) return default;
+            if (GameInput.FireDown) FireRpc(CannonMask(0), Vector3.zero);
+            if (GameInput.Down(KeyCode.Z)) FireRpc(CannonMask(-1), Vector3.zero);
+            if (GameInput.Down(KeyCode.C)) FireRpc(CannonMask(1), Vector3.zero);
             if (GameInput.Down(KeyCode.X)) { Assist = !Assist; Hud.Toast(Assist ? "Assistência de voo ligada" : "Voo newtoniano puro: a nave mantém a inércia"); }
             if (GameInput.Down(KeyCode.J)) { Cruise = !Cruise; Hud.Toast(Cruise ? "Cruzeiro solar: velas abertas para longa distância" : "Cruzeiro desligado"); }
             var look = GameInput.Look;
@@ -138,6 +301,7 @@ namespace Starfall.Net
         void Simulate(float dt, FlightInput inp)
         {
             var U = Universe.Instance;
+            if (Disabled) Cruise = false;
             float k = Config.ShipUnit;
             float turn = Info.Turn;
             ang = Vector3.Lerp(ang, new Vector3(inp.Pitch * 1.1f * turn, inp.Yaw * .9f * turn, inp.Roll * 1.6f * turn), 1 - Mathf.Exp(-dt * 4));
@@ -154,7 +318,7 @@ namespace Starfall.Net
             var move = Cruise ? new Vector3(0, 0, -1) : inp.Move;
             vel += transform.rotation * (move * acc) * dt;
             if (U && U.Ready) vel += U.Gravity(transform.position) * (.5f * dt);
-            if (Assist || !LocalPiloting)
+            if (!Disabled && (Assist || !LocalPiloting))
             {
                 var local = Quaternion.Inverse(transform.rotation) * vel;
                 float brake = acc * 1.2f * dt;
@@ -187,7 +351,7 @@ namespace Starfall.Net
         void AnimateFlames()
         {
             if (Model == null || Model.Flames.Count == 0) return;
-            float th = Mathf.Max(0, thrust) * (Cruise ? 2.2f : 1.6f) + .2f + Mathf.Sin(Time.time * 40) * .03f;
+            float th = Disabled || Docked ? 0.001f : Mathf.Max(0, thrust) * (Cruise ? 2.2f : 1.6f) + .2f + Mathf.Sin(Time.time * 40) * .03f;
             foreach (var f in Model.Flames) f.localScale = new Vector3(1, 1, th);
         }
 

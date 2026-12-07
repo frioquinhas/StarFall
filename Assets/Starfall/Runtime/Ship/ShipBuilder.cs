@@ -1,5 +1,8 @@
-// Original "sky-galleon" ships: wooden U-hull with copper ribs, solar sails on masts, a stern castle,
-// outrigger engine pods and a glowing crystal gravity keel. Built procedurally from a class + paint seed.
+// Original "sky-galleon" ships: a deep wooden hull with a painted wale and glowing portholes, three square-rigged
+// masts with stacked billowing solar sails, a long bowsprit with jibs, swept sail-fins on the flanks, a stern castle
+// with a lit gallery and one big stern engine that burns gold. Deck guns along both rails and lifeboat davits aft.
+// Lifeboats ("Bote") are small ships of their own with one mast and a little stern engine.
+// Everything is built procedurally from a class + paint seed. Design units: hull length L = 14, bow at -Z.
 using System.Collections.Generic;
 using Starfall.Core;
 using Starfall.Gen;
@@ -7,6 +10,13 @@ using UnityEngine;
 
 namespace Starfall.Ship
 {
+    /// <summary>A gun on a ship, in ship-local metres. Dir is the barrel direction (also ship-local).</summary>
+    public struct CannonMount
+    {
+        public Vector3 Pos, Dir; public int Side;   // -1 port (bombordo), +1 starboard (estibordo), 0 bow chaser
+        public Vector3 Muzzle => Pos + Dir * 1.6f;
+    }
+
     public sealed class ShipModel
     {
         public GameObject Root;            // unscaled; local space is metres
@@ -19,6 +29,8 @@ namespace Starfall.Ship
         public float Radius;               // bounding radius in metres
         public ShipClass Class;
         public List<Vector2> Masts = new(); // (x,z) in metres, obstacles on deck
+        public List<CannonMount> Cannons = new();
+        public List<Pose> Davits = new();   // where lifeboats hang, ship-local metres
     }
 
     public static class ShipBuilder
@@ -27,14 +39,57 @@ namespace Starfall.Ship
         public static float W(float t) => 2.1f * Mathf.Sqrt(Mathf.Max(0, t)) * (1 - .35f * t * t);
         public static float D(float t) => 1.7f * Mathf.Pow(Mathf.Max(0, t), .35f) * (1 - .25f * t);
         public static float Lift(float t) => .9f * Mathf.Pow(1 - t, 3);
+        static float Tz(float z) => z / L + .5f;
+
+        public const float DavitZ = 3.6f;              // design units, aft of the guns
+        public const float SkiffHalfWidth = 1.08f;     // metres
 
         static readonly Dictionary<Faction, (uint sail, uint stripe, uint hull, bool hasStripe)> Paint = new()
         {
-            { Faction.Livre, (0xffd890, 0, 0xffffff, false) },
+            { Faction.Livre, (0xffd890, 0x2b6f8a, 0xffffff, false) },
             { Faction.Coroa, (0xe8eef8, 0x2a4a9a, 0xd8c8b8, true) },
             { Faction.Companhia, (0xf4ead2, 0xb03a2e, 0xe0c8a8, true) },
             { Faction.Irmandade, (0x4a3448, 0xc8402e, 0x8a6a58, true) },
         };
+
+        // (z, height, sail scale) per mast
+        static (float z, float h, float sc)[] MastLayout(ShipClass cls) =>
+            cls == ShipClass.Bote ? new[] { (-1.2f, 6f, .62f) } :
+            SystemGenerator.Classes[cls].Masts == 1 ? new[] { (-1f, 10f, 1f) } :
+            new[] { (-3.8f, 9f, .82f), (-.6f, 11.5f, 1f), (3.3f, 8f, .74f) };
+
+        static int GunsPerSide(ShipClass cls) => cls switch { ShipClass.Chalupa => 1, ShipClass.Corveta => 3, ShipClass.Galeao => 4, ShipClass.Fragata => 5, _ => 0 };
+        static float HelmZ(ShipClass cls) => cls == ShipClass.Bote ? 4.7f : SystemGenerator.Classes[cls].Masts > 1 ? 2.2f : 3.2f;
+
+        // gameplay data shared by the full model and the headless layout
+        static void FillLayout(ShipModel sm)
+        {
+            float s = sm.Scale; var cls = sm.Class;
+            float helmZ = HelmZ(cls), helmY = Lift(Tz(helmZ));
+            sm.HelmLocal = new Vector3(0, helmY, helmZ + .6f) * s;
+            sm.BoardLocal = new Vector3(cls == ShipClass.Bote ? .6f : .8f, helmY, helmZ + (cls == ShipClass.Bote ? -.4f : .6f)) * s;
+            foreach (var m in MastLayout(cls)) sm.Masts.Add(new Vector2(0, m.z * s));
+            int n = GunsPerSide(cls);
+            for (int side = -1; side <= 1; side += 2)
+                for (int k = 0; k < n; k++)
+                {
+                    float t = n == 1 ? .45f : Mathf.Lerp(.28f, .56f, k / (float)(n - 1));
+                    sm.Cannons.Add(new CannonMount { Pos = new Vector3(side * (W(t) - .32f), Lift(t) + .3f, (t - .5f) * L) * s, Dir = new Vector3(side, 0, 0), Side = side });
+                }
+            if (cls != ShipClass.Bote)
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float t = Tz(-5.2f);
+                    sm.Cannons.Add(new CannonMount { Pos = new Vector3(side * .7f, Lift(t) + .3f, -5.2f) * s, Dir = new Vector3(0, 0, -1), Side = 0 });
+                }
+            if (cls != ShipClass.Bote && SystemGenerator.Classes[cls].Masts > 1)
+            {
+                float t = Tz(DavitZ);
+                for (int side = -1; side <= 1; side += 2)
+                    sm.Davits.Add(new Pose(new Vector3(side * (W(t) * s + SkiffHalfWidth + .35f), (Lift(t) + .15f) * s, DavitZ * s), Quaternion.identity));
+            }
+            sm.Radius = 9.5f * s;
+        }
 
         public static ShipModel Build(ShipClass cls, Faction faction, int paintSeed)
         {
@@ -44,6 +99,8 @@ namespace Starfall.Ship
             var sm = new ShipModel { Class = cls, Scale = info.Scale * Config.ShipUnit };
             sm.Root = new GameObject($"Nave ({info.Label})");
             var model = new GameObject("Modelo").transform; model.SetParent(sm.Root.transform, false); model.localScale = Vector3.one * sm.Scale; sm.Model = model;
+            FillLayout(sm);
+            float s = sm.Scale;
 
             var parts = new Dictionary<Material, List<CombineInstance>>();
             void Add(Mesh mesh, Material mat, Vector3 pos, Quaternion rot, Vector3? scale = null)
@@ -51,94 +108,178 @@ namespace Starfall.Ship
                 if (!parts.TryGetValue(mat, out var list)) parts[mat] = list = new List<CombineInstance>();
                 list.Add(new CombineInstance { mesh = mesh, transform = Matrix4x4.TRS(pos, rot, scale ?? Vector3.one) });
             }
+            void Line(Vector3 a, Vector3 b, float r, Material mat) => Add(MeshGen.Tube(new[] { a, b }, r, 4), mat, Vector3.zero, Quaternion.identity);
 
             var hullTint = Color.Lerp(Colors.Hex(paint.hull), Color.white, .4f) * (.9f + pr.Next() * .2f); hullTint.a = 1;
             var wood = Mats.Lit(hullTint, .25f, 0, TextureGen.Wood());
             var deckWood = Mats.Lit(new Color(.85f, .75f, .62f), .2f, 0, TextureGen.Wood());
             var dark = Mats.Lit(new Color(.23f, .14f, .08f), .2f);
+            var rope = Mats.Lit(new Color(.16f, .11f, .07f), .1f);
             var brass = Mats.Lit(new Color(.79f, .54f, .23f), .7f, 1);
-            var iron = Mats.Lit(new Color(.29f, .31f, .35f), .55f, .9f);
+            var iron = Mats.Lit(new Color(.2f, .21f, .24f), .55f, .9f);
+            var stripeCol = Colors.Hex(paint.stripe);
+            var stripeMat = Mats.Lit(stripeCol, .35f, .1f);
             var windows = Mats.Lit(new Color(.2f, .1f, 0)); Mats.SetEmissive(windows, new Color(1f, .62f, .25f) * 6f);
-            Color? stripe = paint.hasStripe ? Colors.Hex(paint.stripe) : null;
-            sm.SailMat = Mats.Lit(Color.white, .15f, 0, TextureGen.Sail(Colors.Hex(paint.sail), stripe));
+            Color? sailStripe = paint.hasStripe ? stripeCol : null;
+            sm.SailMat = Mats.Lit(Color.white, .15f, 0, TextureGen.Sail(Colors.Hex(paint.sail), sailStripe));
             sm.SailMat.SetFloat("_DoubleSidedEnable", 1); Mats.SetEmissive(sm.SailMat, new Color(1f, .7f, .35f) * (faction == Faction.Irmandade ? .04f : .12f), sm.SailMat.GetTexture("_BaseColorMap"));
+            var lantern = Mats.Glow(new Color(1f, .82f, .48f) * 8f);
 
-            // hull: U-shaped sections along the keel, bow at -Z
+            // ---- hull, deck, rails (shared by ships and boats) ----
             var hb = new MeshBuilder();
             hb.Grid(48, 20, (u, v) => { float t = Mathf.Max(.002f, u), a = Mathf.PI * v; return new Vector3(W(t) * Mathf.Cos(a), -D(t) * Mathf.Sin(a) + Lift(t), (t - .5f) * L); }, (u, v) => new Vector2(u * 3, v * 1.5f), true);
             Add(hb.ToMesh("hull", true), wood, Vector3.zero, Quaternion.identity);
-            // deck
             var db = new MeshBuilder();
             db.Grid(48, 6, (u, v) => { float t = Mathf.Max(.002f, u); return new Vector3((1 - 2 * v) * W(t), Lift(t) - .02f, (t - .5f) * L); }, (u, v) => new Vector2(v * 1.2f, u * 6));
             Add(db.ToMesh("deck", true), deckWood, Vector3.zero, Quaternion.identity);
-            // ribs and gunwale rails
-            var ribMat = cls == ShipClass.Fragata ? iron : brass;
-            var rib = MeshGen.TorusArc(1, .06f, 6, 20, Mathf.PI);
-            for (int k = 1; k < 7; k++) { float t = k / 7.2f + .04f; Add(rib, ribMat, new Vector3(0, Lift(t), (t - .5f) * L), Quaternion.Euler(0, 0, 180), new Vector3(W(t) + .02f, D(t) + .02f, 1)); }
-            for (int s = -1; s <= 1; s += 2)
+            for (int sd = -1; sd <= 1; sd += 2)
             {
-                var pts = new List<Vector3>(); for (int i = 0; i <= 40; i++) { float t = Mathf.Max(.002f, i / 40f); pts.Add(new Vector3(s * W(t), Lift(t) + .35f, (t - .5f) * L)); }
-                Add(MeshGen.Tube(pts, .07f, 5), brass, Vector3.zero, Quaternion.identity);
-                // rail posts
-                for (int i = 2; i <= 38; i += 3) { float t = i / 40f; Add(MeshGen.Cylinder(.04f, .04f, .35f, 5, false), dark, new Vector3(s * W(t), Lift(t) + .17f, (t - .5f) * L), Quaternion.identity); }
-            }
-            if (cls == ShipClass.Fragata)
-                for (int s = -1; s <= 1; s += 2) for (int k = 0; k < 5; k++) { float t = .35f + k * .12f; Add(MeshGen.Box(new Vector3(.08f, .9f, 1.5f)), iron, new Vector3(s * (W(t) - .05f), Lift(t) - .5f, (t - .5f) * L), Quaternion.Euler(0, 0, s * 14)); }
-            // stern castle
-            if (info.Masts > 1)
-            {
-                Add(MeshGen.Box(new Vector3(2.4f, 1.6f, 2.6f)), wood, new Vector3(0, .8f, 5.4f), Quaternion.identity);
-                Add(MeshGen.Box(new Vector3(2.7f, .12f, 2.9f)), brass, new Vector3(0, 1.65f, 5.4f), Quaternion.identity);
-                for (int k = -1; k <= 1; k++) Add(MeshGen.Box(new Vector3(.45f, .55f, .05f)), windows, new Vector3(k * .7f, .9f, 6.72f), Quaternion.identity);
-                for (int s = -1; s <= 1; s += 2) for (int k = 0; k < 2; k++) Add(MeshGen.Box(new Vector3(.05f, .4f, .4f)), windows, new Vector3(s * 1.22f, .9f, 4.8f + k * 1.1f), Quaternion.identity);
-                // door to the cabin
-                Add(MeshGen.Box(new Vector3(.6f, 1.0f, .05f)), dark, new Vector3(0, .5f, 4.08f), Quaternion.identity);
-            }
-            // masts, yards, solar sails
-            var layout = info.Masts == 1 ? new[] { (-1f, 10f, 1f) } : new[] { (-3.8f, 8.5f, .8f), (-.6f, 10.5f, 1f), (3.3f, 7.5f, .75f) };
-            foreach (var (z, h, sc) in layout)
-            {
-                Add(MeshGen.Cylinder(.11f, .17f, h, 8), dark, new Vector3(0, h / 2 + .3f, z), Quaternion.identity);
-                Add(MeshGen.Sphere(.22f, 10, 6), brass, new Vector3(0, h + .35f, z), Quaternion.identity);
-                sm.Masts.Add(new Vector2(0, z * sm.Scale));
-                foreach (var (y, w, hh) in new[] { (h * .42f, 5.6f * sc, 2.9f * sc), (h * .78f, 4.2f * sc, 2.3f * sc) })
+                var rail = new List<Vector3>(); var wale = new List<Vector3>();
+                for (int i = 0; i <= 40; i++)
                 {
-                    Add(MeshGen.Cylinder(.06f, .06f, w + .6f, 6), dark, new Vector3(0, y + hh / 2 + .05f, z), Quaternion.Euler(0, 0, 90));
-                    Add(MeshGen.Sail(w, hh, .55f * sc), sm.SailMat, new Vector3(0, y, z + .15f), Quaternion.identity);
+                    float t = Mathf.Max(.002f, i / 40f);
+                    rail.Add(new Vector3(sd * W(t), Lift(t) + .35f, (t - .5f) * L));
+                    const float a = .38f; wale.Add(new Vector3(sd * W(t) * Mathf.Cos(a) * 1.01f, -D(t) * Mathf.Sin(a) + Lift(t), (t - .5f) * L));
                 }
+                Add(MeshGen.Tube(rail, .07f, 5), brass, Vector3.zero, Quaternion.identity);
+                Add(MeshGen.Tube(wale, .09f, 5), cls == ShipClass.Bote ? brass : stripeMat, Vector3.zero, Quaternion.identity);
+                for (int i = 2; i <= 38; i += 3) { float t = i / 40f; Add(MeshGen.Cylinder(.04f, .04f, .35f, 5, false), dark, new Vector3(sd * W(t), Lift(t) + .17f, (t - .5f) * L), Quaternion.identity); }
             }
-            // bowsprit + lantern + jib
-            Add(MeshGen.Cylinder(.06f, .13f, 5, 6), dark, new Vector3(0, 1.4f, -8.4f), Quaternion.Euler(-70, 0, 0));
-            var lantern = Mats.Glow(new Color(1f, .82f, .48f) * 8f);
-            Add(MeshGen.Sphere(.22f, 10, 8), lantern, new Vector3(0, 2.25f, -10.7f), Quaternion.identity);
-            Add(MeshGen.Extrude(new[] { new Vector2(0, 0), new Vector2(4.6f, 0), new Vector2(0, 6) }, .02f), sm.SailMat, new Vector3(0, 1.1f, -3.6f), Quaternion.Euler(0, 90, 0));
-            // bow cannons
-            for (int s = -1; s <= 1; s += 2) Add(MeshGen.Cylinder(.12f, .16f, 1.4f, 8), iron, new Vector3(s * .7f, .45f, -5.2f), Quaternion.Euler(90, 0, 0));
-            // helm: a ship's wheel on a pedestal
-            float helmZ = info.Masts > 1 ? 2.2f : 3.2f, helmT = helmZ / L + .5f, helmY = Lift(helmT);
-            Add(MeshGen.Cylinder(.08f, .12f, .9f, 8), dark, new Vector3(0, helmY + .45f, helmZ), Quaternion.identity);
-            Add(MeshGen.TorusArc(.45f, .04f, 6, 24, Mathf.PI * 2), brass, new Vector3(0, helmY + 1.05f, helmZ - .1f), Quaternion.identity);
-            for (int k = 0; k < 8; k++) Add(MeshGen.Cylinder(.02f, .02f, 1.15f, 4, false), dark, new Vector3(0, helmY + 1.05f, helmZ - .1f), Quaternion.Euler(0, 0, k * 22.5f));
-            sm.HelmLocal = new Vector3(0, helmY, helmZ + .6f) * sm.Scale;
-            sm.BoardLocal = new Vector3(.8f, helmY, helmZ + .6f) * sm.Scale;
-            // crystal gravity keel
-            var keelOutline = new List<Vector2>();
-            for (int i = 0; i <= 12; i++) { float t = i / 12f; var a = new Vector2(-5, 0); var c = new Vector2(-1, -3.4f); var b = new Vector2(4.5f, -1.2f); keelOutline.Add((1 - t) * (1 - t) * a + 2 * (1 - t) * t * c + t * t * b); }
-            keelOutline.Add(new Vector2(5.2f, 0));
-            sm.KeelMat = Mats.LitTransparent(new Color(.05f, .25f, .25f, .85f), null, .9f);
-            Mats.SetEmissive(sm.KeelMat, new Color(.37f, .88f, .78f) * 4f);
-            Add(MeshGen.Extrude(keelOutline, .16f), sm.KeelMat, new Vector3(0, -1.35f, .4f), Quaternion.Euler(0, 90, 0));
-            // engine pods
-            for (int s = -1; s <= 1; s += 2)
+
+            // ---- masts and stacked billowing square sails ----
+            var masts = MastLayout(cls);
+            for (int mi = 0; mi < masts.Length; mi++)
             {
-                Add(MeshGen.Box(new Vector3(2.6f, .14f, .5f)), brass, new Vector3(s * 2.4f, .1f, 4.6f), Quaternion.Euler(0, 0, s * -14));
-                Add(MeshGen.Cylinder(.55f, .7f, 3.4f, 14), iron, new Vector3(s * 3.7f, -.25f, 4.8f), Quaternion.Euler(90, 0, 0));
-                foreach (var zz in new[] { 3.4f, 4.8f, 6.2f }) Add(MeshGen.TorusArc(.66f, .07f, 5, 18, Mathf.PI * 2), brass, new Vector3(s * 3.7f, -.25f, zz), Quaternion.identity);
-                Add(MeshGen.Sphere(.55f, 12, 8), brass, new Vector3(s * 3.7f, -.25f, 3.1f), Quaternion.identity);
+                var (z, h, sc) = masts[mi];
+                float baseY = Lift(Tz(z)) - .05f;
+                Add(MeshGen.Cylinder(.1f * (cls == ShipClass.Bote ? .7f : 1), .17f * (cls == ShipClass.Bote ? .7f : 1), h, 8), dark, new Vector3(0, baseY + h / 2, z), Quaternion.identity);
+                Add(MeshGen.Sphere(.2f, 10, 6), brass, new Vector3(0, baseY + h + .05f, z), Quaternion.identity);
+                var tiers = cls == ShipClass.Bote
+                    ? new[] { (.42f, 3.6f, 2.0f), (.78f, 2.6f, 1.5f) }
+                    : new[] { (.33f, 6.4f, 2.7f), (.58f, 5.1f, 2.35f), (.80f, 3.8f, 1.9f) };
+                foreach (var (fy, fw, fh) in tiers)
+                {
+                    float y = baseY + h * fy, w = fw * sc, hh = fh * sc;
+                    Add(MeshGen.Cylinder(.055f, .055f, w + .9f, 6), dark, new Vector3(0, y + hh / 2 + .05f, z), Quaternion.Euler(0, 0, 90));
+                    for (int e = -1; e <= 1; e += 2) Add(MeshGen.Sphere(.07f, 6, 4), brass, new Vector3(e * (w / 2 + .45f), y + hh / 2 + .05f, z), Quaternion.identity);
+                    Add(MeshGen.Sail(w, hh, .95f * sc), sm.SailMat, new Vector3(0, y, z - .12f), Quaternion.identity);
+                }
+                // pennant streaming aft
+                Add(MeshGen.Extrude(new[] { new Vector2(0, 0), new Vector2(1.8f * sc, -.22f), new Vector2(0, -.5f) }, .02f), stripeMat, new Vector3(0, baseY + h + .05f, z), Quaternion.Euler(0, -90, 0));
+                // shrouds down to the rails
+                if (cls != ShipClass.Bote)
+                    for (int sd = -1; sd <= 1; sd += 2)
+                        foreach (var dz in new[] { -.7f, 0f, .7f })
+                        {
+                            float t = Tz(z + dz);
+                            Line(new Vector3(0, baseY + h * .95f, z), new Vector3(sd * W(t), Lift(t) + .35f, z + dz), .018f, rope);
+                        }
+                if (mi == 1) { Add(MeshGen.Cylinder(.55f, .45f, .22f, 12), dark, new Vector3(0, baseY + h * .69f, z), Quaternion.identity); Add(MeshGen.TorusArc(.55f, .035f, 5, 20, Mathf.PI * 2), brass, new Vector3(0, baseY + h * .69f + .14f, z), Quaternion.Euler(90, 0, 0)); }
             }
-            // nav lights
-            Add(MeshGen.Sphere(.12f, 6, 5), Mats.Glow(new Color(1, .19f, .12f) * 10), new Vector3(-2.05f, .4f, -1), Quaternion.identity);
-            Add(MeshGen.Sphere(.12f, 6, 5), Mats.Glow(new Color(.12f, 1, .38f) * 10), new Vector3(2.05f, .4f, -1), Quaternion.identity);
+            // stays between masts and to the bowsprit
+            if (masts.Length > 1)
+                for (int mi = 0; mi < masts.Length - 1; mi++)
+                    Line(new Vector3(0, Lift(Tz(masts[mi].z)) + masts[mi].h * .97f, masts[mi].z), new Vector3(0, Lift(Tz(masts[mi + 1].z)) + masts[mi + 1].h * .62f, masts[mi + 1].z), .02f, rope);
+
+            // ---- helm wheel ----
+            float helmZ = HelmZ(cls), helmY = Lift(Tz(helmZ)), wheel = cls == ShipClass.Bote ? .6f : 1f;
+            Add(MeshGen.Cylinder(.08f * wheel, .12f * wheel, .9f * wheel, 8), dark, new Vector3(0, helmY + .45f * wheel, helmZ), Quaternion.identity);
+            Add(MeshGen.TorusArc(.45f * wheel, .04f * wheel, 6, 24, Mathf.PI * 2), brass, new Vector3(0, helmY + 1.05f * wheel, helmZ - .1f), Quaternion.identity);
+            for (int k = 0; k < 8; k++) Add(MeshGen.Cylinder(.02f * wheel, .02f * wheel, 1.15f * wheel, 4, false), dark, new Vector3(0, helmY + 1.05f * wheel, helmZ - .1f), Quaternion.Euler(0, 0, k * 22.5f));
+
+            // ---- guns ----
+            foreach (var c in sm.Cannons)
+            {
+                var p = c.Pos / s; var d = c.Dir;
+                var look = Quaternion.LookRotation(d, Vector3.up);
+                Add(MeshGen.Box(new Vector3(.5f, .22f, .62f)), dark, p + Vector3.down * .2f, look);
+                for (int w = -1; w <= 1; w += 2) Add(MeshGen.Cylinder(.12f, .12f, .06f, 10), dark, p + look * new Vector3(w * .28f, -.24f, 0), look * Quaternion.Euler(0, 0, 90));
+                Add(MeshGen.Cylinder(.1f, .15f, 1.3f, 10), iron, p + d * .45f, look * Quaternion.Euler(90, 0, 0));
+                Add(MeshGen.TorusArc(.14f, .03f, 5, 14, Mathf.PI * 2), brass, p + d * 1.08f, look);
+            }
+
+            var flameDefs = new List<(Vector3 pos, float r)>();
+            if (cls == ShipClass.Bote)
+            {
+                // benches, bow lantern, little stern engine
+                for (int k = 0; k < 3; k++) Add(MeshGen.Box(new Vector3(W(Tz(-3 + k * 2.4f)) * 1.8f, .1f, .5f)), dark, new Vector3(0, Lift(Tz(-3 + k * 2.4f)) + .35f, -3 + k * 2.4f), Quaternion.identity);
+                Add(MeshGen.Sphere(.28f, 10, 8), lantern, new Vector3(0, 1.9f, -7.2f), Quaternion.identity);
+                Add(MeshGen.Cylinder(.04f, .04f, 1.1f, 5), brass, new Vector3(0, 1.35f, -7.2f), Quaternion.identity);
+                Add(MeshGen.Cylinder(.55f, .75f, 1.8f, 12), iron, new Vector3(0, -.2f, 7.4f), Quaternion.Euler(90, 0, 0));
+                foreach (var zz in new[] { 6.7f, 7.6f, 8.3f }) Add(MeshGen.TorusArc(.76f, .08f, 5, 18, Mathf.PI * 2), brass, new Vector3(0, -.2f, zz), Quaternion.identity);
+                flameDefs.Add((new Vector3(0, -.2f, 8.4f), 1.1f));
+            }
+            else
+            {
+                // flanks: glowing portholes in a row under the wale
+                for (int sd = -1; sd <= 1; sd += 2)
+                    for (float t = .2f; t < .86f; t += .055f)
+                    {
+                        const float a = .62f;
+                        Add(MeshGen.Box(new Vector3(.06f, .2f, .26f)), windows, new Vector3(sd * W(t) * Mathf.Cos(a) * 1.005f, -D(t) * Mathf.Sin(a) + Lift(t), (t - .5f) * L), Quaternion.Euler(0, 0, sd * -32));
+                    }
+                if (cls == ShipClass.Fragata)
+                    for (int sd = -1; sd <= 1; sd += 2) for (int k = 0; k < 5; k++) { float t = .35f + k * .12f; Add(MeshGen.Box(new Vector3(.08f, .9f, 1.5f)), iron, new Vector3(sd * (W(t) - .05f), Lift(t) - .55f, (t - .5f) * L), Quaternion.Euler(0, 0, sd * 14)); }
+                // stern castle with a lit gallery
+                if (info.Masts > 1)
+                {
+                    Add(MeshGen.Box(new Vector3(2.4f, 1.6f, 2.6f)), wood, new Vector3(0, .8f, 5.4f), Quaternion.identity);
+                    Add(MeshGen.Box(new Vector3(2.7f, .12f, 2.9f)), brass, new Vector3(0, 1.65f, 5.4f), Quaternion.identity);
+                    Add(MeshGen.Box(new Vector3(2.9f, .1f, .5f)), brass, new Vector3(0, .25f, 6.85f), Quaternion.identity);
+                    for (int k = -2; k <= 2; k++) Add(MeshGen.Box(new Vector3(.38f, .6f, .05f)), windows, new Vector3(k * .5f, .95f, 6.72f), Quaternion.identity);
+                    for (int sd = -1; sd <= 1; sd += 2) for (int k = 0; k < 2; k++) Add(MeshGen.Box(new Vector3(.05f, .4f, .4f)), windows, new Vector3(sd * 1.22f, .9f, 4.8f + k * 1.1f), Quaternion.identity);
+                    for (int sd = -1; sd <= 1; sd += 2) Add(MeshGen.Sphere(.2f, 8, 6), lantern, new Vector3(sd * 1.25f, 2.05f, 6.7f), Quaternion.identity);
+                    Add(MeshGen.Box(new Vector3(.6f, 1.0f, .05f)), dark, new Vector3(0, .5f, 4.08f), Quaternion.identity);
+                    // lifeboat davits
+                    foreach (var dv in sm.Davits)
+                    {
+                        int sd = dv.position.x > 0 ? 1 : -1; float t = Tz(DavitZ), w = W(t), outX = Mathf.Abs(dv.position.x) / s;
+                        float skiffHalfLen = 7f * SystemGenerator.Classes[ShipClass.Bote].Scale * Config.ShipUnit / s;
+                        foreach (var dz in new[] { -skiffHalfLen * .55f, skiffHalfLen * .55f })
+                        {
+                            float zz = DavitZ + dz, ty = Lift(Tz(zz));
+                            Add(MeshGen.Cylinder(.05f, .06f, 1.3f, 6), dark, new Vector3(sd * W(Tz(zz)), ty + .65f, zz), Quaternion.identity);
+                            Line(new Vector3(sd * W(Tz(zz)), ty + 1.3f, zz), new Vector3(sd * outX, ty + 1.3f, zz), .045f, brass);
+                            Line(new Vector3(sd * outX, ty + 1.3f, zz), new Vector3(sd * outX, dv.position.y / s + .5f, zz), .015f, rope);
+                        }
+                    }
+                }
+                // bowsprit, jibs, figurehead lantern
+                Add(MeshGen.Cylinder(.06f, .13f, 5, 6), dark, new Vector3(0, 1.4f, -8.4f), Quaternion.Euler(-70, 0, 0));
+                Add(MeshGen.Sphere(.24f, 10, 8), lantern, new Vector3(0, 2.25f, -10.7f), Quaternion.identity);
+                Add(MeshGen.Extrude(new[] { new Vector2(0, 0), new Vector2(4.6f, 0), new Vector2(0, 6.2f) }, .02f), sm.SailMat, new Vector3(0, 1.1f, -3.4f), Quaternion.Euler(0, 90, 0));
+                Add(MeshGen.Extrude(new[] { new Vector2(0, 0), new Vector2(3.6f, 0), new Vector2(0, 4.6f) }, .02f), sm.SailMat, new Vector3(0, 1.2f, -5.6f), Quaternion.Euler(0, 90, 0));
+                Add(MeshGen.Sphere(.3f, 10, 8), brass, new Vector3(0, .75f, -7.15f), Quaternion.identity);
+                Add(MeshGen.TorusArc(.3f, .06f, 6, 16, Mathf.PI * 1.5f), brass, new Vector3(0, .35f, -7.2f), Quaternion.Euler(0, 90, 0));
+                // swept sail-fins on the flanks
+                for (int sd = -1; sd <= 1; sd += 2)
+                {
+                    var fin = new[] { new Vector2(0, -.9f), new Vector2(sd * 2.4f, -1.7f), new Vector2(sd * 3.5f, -.5f), new Vector2(sd * 3.1f, .9f), new Vector2(0, 1.0f) };
+                    var rot = Quaternion.Euler(0, 0, -sd * 22) * Quaternion.Euler(90, 0, 0);
+                    var root = new Vector3(sd * W(Tz(-3.2f)) * .92f, Lift(Tz(-3.2f)) - .75f, -3.2f);
+                    Add(MeshGen.Extrude(fin, .03f), sm.SailMat, root, rot);
+                    Line(root, root + rot * new Vector3(sd * 3.5f, -.5f, 0), .05f, brass);
+                    Line(root, root + rot * new Vector3(sd * 2.4f, -1.7f, 0), .035f, brass);
+                }
+                // crystal gravity keel
+                var keelOutline = new List<Vector2>();
+                for (int i = 0; i <= 12; i++) { float t = i / 12f; var a = new Vector2(-4.5f, 0); var c = new Vector2(-1, -2.8f); var b = new Vector2(4f, -1f); keelOutline.Add((1 - t) * (1 - t) * a + 2 * (1 - t) * t * c + t * t * b); }
+                keelOutline.Add(new Vector2(4.6f, 0));
+                sm.KeelMat = Mats.LitTransparent(new Color(.05f, .25f, .25f, .85f), null, .9f);
+                Mats.SetEmissive(sm.KeelMat, new Color(.37f, .88f, .78f) * 3f);
+                Add(MeshGen.Extrude(keelOutline, .14f), sm.KeelMat, new Vector3(0, -1.4f, .2f), Quaternion.Euler(0, 90, 0));
+                // the big stern engine: brass-ringed drum with a flared nozzle, plus two small vents
+                Add(MeshGen.Cylinder(.8f, 1.0f, 2.2f, 16), iron, new Vector3(0, -.3f, 7.5f), Quaternion.Euler(90, 0, 0));
+                foreach (var zz in new[] { 6.6f, 7.5f, 8.4f }) Add(MeshGen.TorusArc(1.02f, .1f, 6, 22, Mathf.PI * 2), brass, new Vector3(0, -.3f, zz), Quaternion.identity);
+                Add(MeshGen.Cylinder(1.25f, .9f, .7f, 16, false), brass, new Vector3(0, -.3f, 8.9f), Quaternion.Euler(90, 0, 0));
+                for (int sd = -1; sd <= 1; sd += 2) Add(MeshGen.Cylinder(.28f, .36f, 1.2f, 10), iron, new Vector3(sd * 1.15f, .35f, 7.2f), Quaternion.Euler(90, 0, 0));
+                flameDefs.Add((new Vector3(0, -.3f, 9.2f), 2.1f));
+                flameDefs.Add((new Vector3(-1.15f, .35f, 7.8f), .55f));
+                flameDefs.Add((new Vector3(1.15f, .35f, 7.8f), .55f));
+                // nav lights
+                Add(MeshGen.Sphere(.12f, 6, 5), Mats.Glow(new Color(1, .19f, .12f) * 10), new Vector3(-2.05f, .4f, -1), Quaternion.identity);
+                Add(MeshGen.Sphere(.12f, 6, 5), Mats.Glow(new Color(.12f, 1, .38f) * 10), new Vector3(2.05f, .4f, -1), Quaternion.identity);
+            }
 
             // one renderer per material
             foreach (var kv in parts)
@@ -150,17 +291,22 @@ namespace Starfall.Ship
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = kv.Key;
             }
-            // engine flames (separate, they scale with thrust)
-            sm.FlameMat = Mats.Glow(new Color(.5f, .9f, 1f) * 6f);
-            var cone = MeshGen.Cylinder(0, .5f, 3, 12, false);
-            foreach (var (pos, r) in new[] { (new Vector3(-3.7f, -.25f, 6.5f), 1f), (new Vector3(3.7f, -.25f, 6.5f), 1f), (new Vector3(0, .2f, 6.9f), .8f) })
+            // engine flames: warm gold outer cone with a white-hot core; the pivots stretch with thrust
+            sm.FlameMat = Mats.Glow(new Color(1f, .55f, .18f) * 7f);
+            var coreMat = Mats.Glow(new Color(1f, .9f, .6f) * 14f);
+            var cone = MeshGen.Cylinder(0, .5f, 3, 14, false);
+            foreach (var (pos, r) in flameDefs)
             {
                 var pivot = new GameObject("Chama").transform; pivot.SetParent(model, false); pivot.localPosition = pos;
-                var f = new GameObject("Cone"); f.transform.SetParent(pivot, false); f.transform.localRotation = Quaternion.Euler(90, 0, 0); f.transform.localPosition = new Vector3(0, 0, 1.5f); f.transform.localScale = Vector3.one * r;
-                f.AddComponent<MeshFilter>().sharedMesh = cone; f.AddComponent<MeshRenderer>().sharedMaterial = sm.FlameMat;
+                foreach (var (mat, k, len) in new[] { (sm.FlameMat, 1f, 1f), (coreMat, .5f, .7f) })
+                {
+                    var f = new GameObject("Cone"); f.transform.SetParent(pivot, false);
+                    f.transform.localRotation = Quaternion.Euler(90, 0, 0); f.transform.localPosition = new Vector3(0, 0, 1.5f * len);
+                    f.transform.localScale = new Vector3(r * k, r * len, r * k);
+                    f.AddComponent<MeshFilter>().sharedMesh = cone; f.AddComponent<MeshRenderer>().sharedMaterial = mat;
+                }
                 sm.Flames.Add(pivot);
             }
-            sm.Radius = 9f * sm.Scale;
             return sm;
         }
 
@@ -171,13 +317,22 @@ namespace Starfall.Ship
             var sm = new ShipModel { Class = cls, Scale = info.Scale * Config.ShipUnit };
             sm.Root = new GameObject($"Nave ({info.Label})");
             sm.Model = sm.Root.transform;
-            float helmZ = info.Masts > 1 ? 2.2f : 3.2f, helmY = Lift(helmZ / L + .5f);
-            sm.HelmLocal = new Vector3(0, helmY, helmZ + .6f) * sm.Scale;
-            sm.BoardLocal = new Vector3(.8f, helmY, helmZ + .6f) * sm.Scale;
-            var layout = info.Masts == 1 ? new[] { -1f } : new[] { -3.8f, -.6f, 3.3f };
-            foreach (var z in layout) sm.Masts.Add(new Vector2(0, z * sm.Scale));
-            sm.Radius = 9f * sm.Scale;
+            FillLayout(sm);
             return sm;
+        }
+
+        /// <summary>Rough solid test for cannon hits: is this ship-local point (metres) inside the hull or castle?</summary>
+        public static bool InsideHull(ShipModel sm, Vector3 local, float margin)
+        {
+            var p = local / sm.Scale; float m = margin / sm.Scale;
+            float t = p.z / L + .5f;
+            if (t < -m / L || t > 1 + m / L) return false;
+            t = Mathf.Clamp01(t);
+            float w = W(t) + m;
+            if (Mathf.Abs(p.x) > w) return false;
+            float top = Lift(t) + .5f + m;
+            if (SystemGenerator.Classes[sm.Class].Masts > 1 && sm.Class != ShipClass.Bote && p.z > 4.05f && p.z < 6.75f && Mathf.Abs(p.x) < 1.3f) top = 1.75f + m;
+            return p.y < top && p.y > Lift(t) - D(t) - m;
         }
 
         // Walkable deck as a height field in ship-local metres. Returns false when off the deck.
@@ -191,7 +346,7 @@ namespace Starfall.Ship
             if (Mathf.Abs(p.x) > w + .35f) return false;               // stepped over the rail: you fall off
             p.x = Mathf.Clamp(p.x, -w, w);                             // rails keep you on board unless you jump them
             float h = Lift(t);
-            if (SystemGenerator.Classes[sm.Class].Masts > 1 && Mathf.Abs(p.x) < 1.25f && p.z > 4.05f && p.z < 6.75f) h = 1.71f; // castle roof
+            if (SystemGenerator.Classes[sm.Class].Masts > 1 && sm.Class != ShipClass.Bote && Mathf.Abs(p.x) < 1.25f && p.z > 4.05f && p.z < 6.75f) h = 1.71f; // castle roof
             foreach (var m in sm.Masts) { var d = new Vector2(p.x * s - m.x, p.z * s - m.y); if (d.magnitude < .35f * s * .4f + .3f) { var push = d.normalized * (.35f * s * .4f + .3f); p.x = (m.x + push.x) / s; p.z = (m.y + push.y) / s; } }
             clamped = new Vector3(p.x * s, local.y, p.z * s);
             height = h * s;

@@ -101,59 +101,94 @@ namespace Starfall.Gen
             return t;
         }
 
-        // Painted nebula sky as a cubemap: layered fractal clouds in the system palette, dust lanes, a galactic band and stars.
+        // Painted nebula sky as a cubemap, in the warm-gold / violet / teal fantasy palette of the system.
+        // Domain-warped billowing clouds lit from a bright "heart" in the galactic band, glowing filaments, dark dust lanes,
+        // cool teal haze far from the heart, star clusters, and the brightest stars with four-point diffraction spikes.
         public static Color[][] SkyFacesSync(StarSystem sys, int size)
         {
             var n = new Noise(Rng.Stream(sys.Seed, "sky"));
             var n2 = new Noise(Rng.Stream(sys.Seed, "sky2"));
+            var n3 = new Noise(Rng.Stream(sys.Seed, "sky3"));
             var A = sys.NebulaPalette[0]; var B = sys.NebulaPalette[1]; var Cc = sys.NebulaPalette[2];
             var band = sys.NebulaBand;
+            var heart = Vector3.Cross(band, Mathf.Abs(band.y) < .9f ? Vector3.up : Vector3.right).normalized;
+            heart = (heart + band * .15f).normalized;
+            var deep = new Color(.018f, .014f, .05f); var indigo = new Color(.06f, .04f, .16f); var teal = new Color(.12f, .5f, .58f);
+            var hot = Color.Lerp(A, Color.white, .55f);
             var faces = new Color[6][];
-            // stars: deterministic points on the sphere, splatted later per face
-            var sr = Rng.Stream(sys.Seed, "stars");
-            int starCount = 9000;
-            var starDirs = new Vector3[starCount]; var starMag = new float[starCount]; var starTint = new Color[starCount];
-            for (int i = 0; i < starCount; i++)
+            for (int f = 0; f < 6; f++) faces[f] = new Color[size * size];
+
+            Parallel.For(0, 6 * size, row =>
             {
-                float u = sr.Next() * 2 - 1, th = sr.Next() * Mathf.PI * 2, rr = Mathf.Sqrt(1 - u * u);
-                starDirs[i] = new Vector3(rr * Mathf.Cos(th), u, rr * Mathf.Sin(th));
-                starMag[i] = Mathf.Pow(sr.Next(), 7);
+                int f = row / size, y = row % size; var px = faces[f];
+                for (int x = 0; x < size; x++)
+                {
+                    var d = FaceDir(f, (x + .5f) / size * 2 - 1, (y + .5f) / size * 2 - 1);
+                    float bd = Vector3.Dot(d, band);
+                    float bandK = Mathf.Exp(-bd * bd * 5f);
+                    float hk = Mathf.Max(0, Vector3.Dot(d, heart)); float heartK = hk * hk * hk;
+                    // two-level domain warp gives the billowing, folded look
+                    float wx = n.Fbm(d.x * 1.3f + 3.1f, d.y * 1.3f, d.z * 1.3f, 2), wy = n2.Fbm(d.x * 1.3f, d.y * 1.3f + 7.7f, d.z * 1.3f, 2), wz = n3.Fbm(d.x * 1.3f, d.y * 1.3f, d.z * 1.3f + 1.9f, 2);
+                    float qx = d.x * 2f + wx * 1.7f, qy = d.y * 2f + wy * 1.7f, qz = d.z * 2f + wz * 1.7f;
+                    float dens = n.Fbm(qx, qy, qz, 6);
+                    float cloud = Mathf.Max(0, dens + .08f + bandK * .32f + heartK * .2f);
+                    cloud = Mathf.Pow(Mathf.Min(1.5f, cloud * 1.7f), 1.5f);
+                    // fake lighting: compare with the density a little closer to the heart (bright rims facing it)
+                    var tl = (heart - d) * .09f;
+                    float dens2 = n.Fbm(qx + tl.x * 2f, qy + tl.y * 2f, qz + tl.z * 2f, 4);
+                    float lit = Mathf.Clamp01((dens - dens2) * 7f + .45f);
+                    float hue = Mathf.Clamp01(n2.Fbm(qx * .6f, qy * .6f, qz * .6f, 3) * 1.8f + .5f);
+                    float third = Mathf.Clamp01(n3.Fbm(qx * .5f + 5, qy * .5f, qz * .5f, 2) * 2f + .3f);
+                    var body = Color.Lerp(Color.Lerp(B, A, hue * hue * (3 - 2 * hue)), Cc, third * .55f);
+                    var col = deep + indigo * (.55f + .6f * bandK)
+                              + body * cloud * (.45f + 1.5f * bandK) * (.45f + lit * 1.0f)
+                              + A * heartK * cloud * 2.6f
+                              + hot * heartK * heartK * (.6f + cloud);
+                    float fl = 1 - Mathf.Abs(n3.Fbm(qx * 3, qy * 3, qz * 3, 3)) * 2.2f;
+                    if (fl > 0) col += hot * (fl * fl * fl * fl) * cloud * (.4f + bandK) * .9f;
+                    float tealK = Mathf.Max(0, n3.Fbm(d.x * 1.1f, d.y * 1.1f, d.z * 1.1f, 3) + .1f) * (1 - hk);
+                    col += teal * tealK * (.15f + cloud * .9f) * .9f;
+                    float dust = Mathf.Max(0, n2.Fbm(d.x * 5 + wx, d.y * 5 + wy, d.z * 5 + wz, 4)) * bandK;
+                    col *= Mathf.Max(.12f, 1 - dust * 2.2f);
+                    col.a = 1;
+                    px[y * size + x] = col;
+                }
+            });
+
+            // stars: a uniform field plus clusters along the band and around the heart
+            var sr = Rng.Stream(sys.Seed, "stars");
+            const int field = 11000, cluster = 3500;
+            var dirs = new Vector3[field + cluster]; var mags = new float[field + cluster]; var tints = new Color[field + cluster];
+            for (int i = 0; i < dirs.Length; i++)
+            {
+                Vector3 dd;
+                if (i < field) { float u = sr.Next() * 2 - 1, th = sr.Next() * Mathf.PI * 2, rr = Mathf.Sqrt(1 - u * u); dd = new Vector3(rr * Mathf.Cos(th), u, rr * Mathf.Sin(th)); }
+                else { var c = sr.Chance(.5f) ? heart : Vector3.Cross(band, heart) * (sr.Chance(.5f) ? 1 : -1); dd = (c + new Vector3(sr.Range(-1, 1), sr.Range(-1, 1), sr.Range(-1, 1)) * .45f).normalized; dd = (dd - band * Vector3.Dot(dd, band) * .7f).normalized; }
+                dirs[i] = dd;
+                mags[i] = Mathf.Pow(sr.Next(), i < field ? 8 : 6);
                 float t = sr.Next();
-                starTint[i] = t < .2f ? new Color(1f, .8f, .68f) : t < .4f ? new Color(.72f, .82f, 1f) : new Color(1f, .98f, .94f);
+                tints[i] = t < .18f ? new Color(1f, .78f, .62f) : t < .38f ? new Color(.7f, .82f, 1f) : t < .45f ? new Color(1f, .6f, .75f) : new Color(1f, .98f, .94f);
             }
             Parallel.For(0, 6, f =>
             {
-                var px = new Color[size * size];
-                for (int y = 0; y < size; y++)
-                    for (int x = 0; x < size; x++)
-                    {
-                        var d = FaceDir(f, (x + .5f) / size * 2 - 1, (y + .5f) / size * 2 - 1);
-                        float bandK = Mathf.Exp(-Mathf.Pow(Vector3.Dot(d, band), 2) * 6);
-                        float w = n.Fbm(d.x * 1.5f, d.y * 1.5f, d.z * 1.5f, 3);
-                        float a = Mathf.Max(0, n.Fbm(d.x * 2.2f + w, d.y * 2.2f - w, d.z * 2.2f, 7) + .15f) * (bandK * 1.4f + .25f);
-                        float b = Mathf.Max(0, n2.Fbm(d.x * 3 - w, d.y * 3, d.z * 3 + w, 6) + .05f) * (bandK + .2f);
-                        float dust = Mathf.Max(0, n2.Fbm(d.x * 6, d.y * 6, d.z * 6, 5)) * bandK;
-                        float glow = bandK * .18f, k = Mathf.Max(0, 1 - dust * 2.4f);
-                        var col = new Color(.035f, .04f, .09f) + A * a * 1.1f + B * b * .9f + Cc * (a * b * 2f) + new Color(.63f, .6f, .66f) * glow;
-                        px[y * size + x] = col * k * 1.2f;
-                    }
-                // splat stars that fall on this face
-                for (int i = 0; i < starCount; i++)
+                var px = faces[f];
+                for (int i = 0; i < dirs.Length; i++)
                 {
-                    if (!DirToFace(starDirs[i], out int sf, out float su, out float sv) || sf != f) continue;
+                    if (!DirToFace(dirs[i], out int sf, out float su, out float sv) || sf != f) continue;
                     float cx = (su * .5f + .5f) * size, cy = (sv * .5f + .5f) * size;
-                    float m = starMag[i], rad = .6f + m * 2.2f, bright = .25f + m * 3.5f;
-                    int r = Mathf.CeilToInt(rad * 2.5f);
+                    float m = mags[i], rad = .55f + m * 2.4f, bright = .2f + m * 4.5f;
+                    bool spikes = m > .78f; float spikeLen = rad * 14f;
+                    int r = Mathf.CeilToInt(spikes ? spikeLen * 1.5f : rad * 2.5f);
                     for (int yy = -r; yy <= r; yy++)
                         for (int xx = -r; xx <= r; xx++)
                         {
                             int X = (int)cx + xx, Y = (int)cy + yy; if (X < 0 || Y < 0 || X >= size || Y >= size) continue;
-                            float dd = Mathf.Sqrt((X + .5f - cx) * (X + .5f - cx) + (Y + .5f - cy) * (Y + .5f - cy));
-                            float fall = Mathf.Exp(-dd * dd / (rad * rad * .5f)) + (m > .5f ? .15f * Mathf.Exp(-dd / (rad * 2)) : 0);
-                            px[Y * size + X] += starTint[i] * bright * fall;
+                            float dx = X + .5f - cx, dy = Y + .5f - cy, dd = Mathf.Sqrt(dx * dx + dy * dy);
+                            float fall = Mathf.Exp(-dd * dd / (rad * rad * .5f)) + (m > .5f ? .18f * Mathf.Exp(-dd / (rad * 2)) : 0);
+                            if (spikes) fall += .5f * (Mathf.Exp(-Mathf.Abs(dx) / spikeLen * 3f) * Mathf.Exp(-dy * dy * 1.5f) + Mathf.Exp(-Mathf.Abs(dy) / spikeLen * 3f) * Mathf.Exp(-dx * dx * 1.5f));
+                            px[Y * size + X] += tints[i] * bright * fall;
                         }
                 }
-                faces[f] = px;
             });
             return faces;
         }

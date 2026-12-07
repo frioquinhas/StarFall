@@ -10,11 +10,11 @@ using UnityEngine;
 
 namespace Starfall.Net
 {
-    public enum PirateMode : byte { Free = 0, Deck = 1, Helm = 2 }
+    public enum PirateMode : byte { Free = 0, Deck = 1, Helm = 2, Cannon = 3 }
 
     public struct PirateState : INetworkSerializeByMemcpy
     {
-        public PirateMode Mode; public ulong Ship; public Vector3 Pos; public Quaternion Rot; public float Speed; public byte Air;
+        public PirateMode Mode; public ulong Ship; public Vector3 Pos; public Quaternion Rot; public float Speed; public byte Air; public sbyte Cannon;
     }
 
     [DefaultExecutionOrder(-10)]
@@ -36,6 +36,9 @@ namespace Starfall.Net
         // owner simulation
         PirateMode mode = PirateMode.Free; ShipNet ship; Vector3 pos, vel; Quaternion facing = Quaternion.identity; bool grounded; Body standingOn;
         ShipNet pendingHelm; float pendingSince;
+        int cannon = -1; float cannonReady;
+        public int CannonIndex => cannon;
+        public float CannonReload => Mathf.Max(0, cannonReady - Time.time);
         Quaternion spaceFrame = Quaternion.identity;
         bool started;
 
@@ -89,6 +92,7 @@ namespace Starfall.Net
                 case PirateMode.Deck: DeckTick(dt); break;
                 case PirateMode.Free: FreeTick(dt, U); break;
                 case PirateMode.Helm: HelmTick(); break;
+                case PirateMode.Cannon: CannonTick(); break;
             }
             // pending helm request resolves when the server hands us the ship
             if (pendingHelm)
@@ -96,7 +100,7 @@ namespace Starfall.Net
                 if (pendingHelm.LocalPiloting)
                 {
                     ship = pendingHelm; mode = PirateMode.Helm; pendingHelm = null;
-                    Hud.Toast("Tens o leme da " + ship.DisplayName + ". F para largar.");
+                    Hud.Toast(ship.IsBoat ? $"Bote lançado! Voa até outro navio e carrega em F junto a um turco livre para atracar." : $"Tens o leme da {ship.DisplayName}. F para largar.");
                 }
                 else if (Time.time - pendingSince > 2.5f) { Hud.Toast("Alguém já está ao leme dessa nave."); pendingHelm = null; }
             }
@@ -113,7 +117,7 @@ namespace Starfall.Net
             if (want.sqrMagnitude > 1) want.Normalize();
             var flat = Vector3.Lerp(new Vector3(vel.x, 0, vel.z), want * speed, 1 - Mathf.Exp(-dt * (grounded ? 12 : 2)));
             vel = new Vector3(flat.x, vel.y - 15f * dt, flat.z);
-            if (grounded && GameInput.Jump) { vel.y = 5.5f; grounded = false; }
+            if (grounded && GameInput.Jump) { vel.y = GameInput.Sprint ? 7.5f : 6.2f; grounded = false; if (GameInput.Sprint) { vel.x *= 1.25f; vel.z *= 1.25f; } }
             pos += vel * dt;
             if (want.sqrMagnitude > .01f) facing = Quaternion.Slerp(facing, Quaternion.LookRotation(want), dt * 12);
 
@@ -127,10 +131,54 @@ namespace Starfall.Net
             {
                 // off the deck: into open space, keeping the ship's velocity
                 EnterFree(ship.transform.TransformPoint(pos), ship.Velocity + ship.transform.rotation * vel);
-                Hud.Toast("Saltaste borda fora! Usa o jetpack (Espaço / Ctrl) para voltar.");
+                Hud.Toast("Saltaste borda fora! Usa o jetpack (Espaço / Ctrl) para chegar a outro navio ou voltar.");
                 return;
             }
-            if (GameInput.Interact) TryHelm();
+            if (GameInput.Interact && !TryHelm()) TryCannon();
+        }
+
+        // ---- deck guns ----
+        int NearestCannon(out float dist)
+        {
+            dist = 2.2f; int best = -1;
+            if (ship == null || ship.Model == null) return -1;
+            for (int i = 0; i < ship.Model.Cannons.Count; i++)
+            {
+                var c = ship.Model.Cannons[i];
+                var stand = c.Pos - c.Dir * 1.1f;
+                float d = new Vector2(pos.x - stand.x, pos.z - stand.z).magnitude;
+                if (d < dist) { dist = d; best = i; }
+            }
+            return best;
+        }
+
+        public bool CannonInReach => mode == PirateMode.Deck && NearestCannon(out _) >= 0;
+
+        void TryCannon()
+        {
+            int i = NearestCannon(out _); if (i < 0) return;
+            foreach (var o in All) if (o != this && o.State.Value.Mode == PirateMode.Cannon && o.State.Value.Ship == ship.NetworkObjectId && o.State.Value.Cannon == i) { Hud.Toast("Esse canhão já tem artilheiro."); return; }
+            cannon = i; mode = PirateMode.Cannon;
+            var d = ship.Model.Cannons[i].Dir;
+            if (CameraRig.Instance) { CameraRig.Instance.Yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg; CameraRig.Instance.Pitch = 4; }
+            Hud.Toast("Ao canhão! Aponta com o rato, clique para disparar, F para largar.");
+        }
+
+        void CannonTick()
+        {
+            if (ship == null || ship.Model == null || cannon < 0 || cannon >= ship.Model.Cannons.Count) { mode = PirateMode.Deck; cannon = -1; return; }
+            var c = ship.Model.Cannons[cannon];
+            var stand = c.Pos - c.Dir * 1.1f;
+            ShipBuilder.DeckHeight(ship.Model, stand, out float h, out _);
+            pos = new Vector3(stand.x, h, stand.z); vel = Vector3.zero; grounded = true;
+            facing = Quaternion.LookRotation(c.Dir, Vector3.up);
+            if (GameInput.FireDown && Time.time >= cannonReady)
+            {
+                var aim = CameraRig.Instance ? CameraRig.Instance.transform.forward : ship.transform.rotation * c.Dir;
+                ship.FireRpc(1 << cannon, aim);
+                cannonReady = Time.time + ShipNet.ReloadTime;
+            }
+            if (GameInput.Interact) { mode = PirateMode.Deck; cannon = -1; }
         }
 
         void FreeTick(float dt, Universe U)
@@ -197,7 +245,41 @@ namespace Starfall.Net
         {
             if (!ship.LocalPiloting) { LeaveHelmLocal(); return; }
             pos = ship.Model.HelmLocal; facing = Quaternion.Euler(0, 180, 0);
-            if (GameInput.Interact) { ship.LeaveHelmRpc(); LeaveHelmLocal(); }
+            if (!GameInput.Interact) return;
+            if (ship.IsBoat && ship.FindDock(out var mother, out int slot))
+            {
+                // hang the boat on the davit and step aboard the big ship
+                ship.DockRpc(mother.NetworkObjectId, (byte)slot);
+                var dv = mother.Model.Davits[slot].position;
+                float side = Mathf.Sign(dv.x);
+                ship = mother; mode = PirateMode.Deck; vel = Vector3.zero; grounded = false;
+                pos = new Vector3(dv.x - side * (ShipBuilder.SkiffHalfWidth + 2.2f), dv.y + 1f, dv.z);
+                Hud.Toast($"Bote atracado. Estás a bordo da {mother.DisplayName}.");
+                return;
+            }
+            ship.LeaveHelmRpc(); LeaveHelmLocal();
+        }
+
+        /// <summary>What F (and the mouse) would do right now, for the HUD.</summary>
+        public string Prompt()
+        {
+            switch (mode)
+            {
+                case PirateMode.Helm:
+                    if (ship.IsBoat) return ship.FindDock(out var m, out _) ? $"F — atracar o bote na {m.DisplayName}" : "F — largar o leme · aproxima-te de um turco livre para atracar";
+                    return ship.Disabled ? "Navio desarvorado: a tripulação está a reparar · F largar o leme" : "Clique canhões de proa · Z bordada a bombordo · C bordada a estibordo · F largar o leme";
+                case PirateMode.Cannon:
+                    float r = CannonReload; return (r > 0 ? $"A carregar… {r:0.0}s" : "Clique — FOGO!") + " · F largar o canhão";
+            }
+            var helm = HelmInReach();
+            if (helm != null)
+            {
+                if (helm.Pilot.Value != ShipNet.NoPilot && !helm.LocalPiloting) return $"{helm.DisplayName}: o leme está ocupado";
+                if (helm.Disabled) return $"{helm.DisplayName} está desarvorada";
+                return helm.Docked ? $"F — lançar o {helm.DisplayName}" : $"F — pegar no leme da {helm.DisplayName}";
+            }
+            if (CannonInReach) return "F — guarnecer o canhão";
+            return "";
         }
 
         void LeaveHelmLocal()
@@ -206,22 +288,29 @@ namespace Starfall.Net
             if (CameraRig.Instance) CameraRig.Instance.Yaw = 180;
         }
 
-        void TryHelm()
+        static float Reach(ShipNet s) => s.IsBoat ? 3.9f : 3.2f;
+
+        bool TryHelm()
         {
-            ShipNet best = null; float bestD = 3.2f;
-            var wp = transform.position;
-            foreach (var s in ShipNet.All) { if (s.Model == null) continue; float d = Vector3.Distance(wp, s.HelmWorld); if (d < bestD) { bestD = d; best = s; } }
-            if (best == null) return;
-            if (best.Pilot.Value != ShipNet.NoPilot && !best.LocalPiloting) { Hud.Toast("Alguém já está ao leme."); return; }
+            var best = HelmInReach();
+            if (best == null) return false;
+            if (best.Pilot.Value != ShipNet.NoPilot && !best.LocalPiloting) { Hud.Toast("Alguém já está ao leme."); return true; }
+            if (best.Disabled) { Hud.Toast($"A {best.DisplayName} está desarvorada. Espera que a tripulação a repare."); return true; }
             pendingHelm = best; pendingSince = Time.time;
             best.RequestHelmRpc();
+            return true;
         }
 
         public ShipNet HelmInReach()
         {
-            var wp = transform.position;
-            foreach (var s in ShipNet.All) if (s.Model != null && Vector3.Distance(wp, s.HelmWorld) < 3.2f) return s;
-            return null;
+            var wp = transform.position; ShipNet best = null; float bestD = float.MaxValue;
+            foreach (var s in ShipNet.All)
+            {
+                if (s.Model == null) continue;
+                float d = Vector3.Distance(wp, s.HelmWorld);
+                if (d < Reach(s) && d < bestD) { bestD = d; best = s; }
+            }
+            return best;
         }
 
         void EnterFree(Vector3 worldPos, Vector3 worldVel)
@@ -244,7 +333,8 @@ namespace Starfall.Net
         {
             State.Value = new PirateState
             {
-                Mode = mode, Ship = ship ? ship.NetworkObjectId : 0, Pos = pos, Rot = facing, Speed = groundSpeed, Air = (byte)(grounded || mode == PirateMode.Helm ? 0 : 1)
+                Mode = mode, Ship = ship ? ship.NetworkObjectId : 0, Pos = pos, Rot = facing, Speed = groundSpeed, Air = (byte)(grounded || mode == PirateMode.Helm || mode == PirateMode.Cannon ? 0 : 1),
+                Cannon = (sbyte)(mode == PirateMode.Cannon ? cannon : -1)
             };
         }
 
@@ -253,7 +343,7 @@ namespace Starfall.Net
             var rig = CameraRig.Instance; if (!rig) return;
             if (mode == PirateMode.Helm) { rig.CurrentMode = CameraRig.Mode.Ship; rig.Target = ship.transform; rig.ShipLength = 14 * ship.Model.Scale; return; }
             rig.CurrentMode = CameraRig.Mode.OnFoot; rig.Target = transform;
-            if (mode == PirateMode.Deck) rig.Frame = ship.transform.rotation;
+            if (mode == PirateMode.Deck || mode == PirateMode.Cannon) rig.Frame = ship.transform.rotation;
             else if (standingOn != null || (Universe.Instance.Nearest(pos, out float s) is Body b && s < b.Radius * .5f && !b.IsStar))
             {
                 var nb = standingOn ?? Universe.Instance.Nearest(pos, out _);

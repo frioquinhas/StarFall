@@ -13,7 +13,7 @@ namespace Starfall.UI
         static Hud instance;
         Canvas canvas;
         GameObject menu, loading, pause, hud, help;
-        Text loadText, sysText, statusText, promptText, toastText, playersText, menuError;
+        Text loadText, sysText, statusText, promptText, toastText, playersText, menuError, crosshair;
         Image loadBar;
         InputField nameField, seedField, ipField;
         readonly List<Text> markers = new();
@@ -80,13 +80,15 @@ namespace Starfall.UI
             sysText = UiKit.Label(sys.transform, "", 18, UiKit.Ink, TextAnchor.UpperLeft, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(-28, -20));
             var st = UiKit.Panel(hud.transform, "Estado", new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 20), new Vector2(760, 74));
             statusText = UiKit.Label(st.transform, "", 19, UiKit.Ink, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(-24, -10));
-            promptText = UiKit.Label(hud.transform, "", 24, UiKit.Teal, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), new Vector2(.5f, .5f), new Vector2(0, -120), new Vector2(900, 40), FontStyle.Bold);
+            promptText = UiKit.Label(hud.transform, "", 24, UiKit.Teal, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), new Vector2(.5f, .5f), new Vector2(0, -120), new Vector2(1400, 40), FontStyle.Bold);
+            crosshair = UiKit.Label(hud.transform, "+", 40, UiKit.Brass2, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), new Vector2(.5f, .5f), Vector2.zero, new Vector2(60, 60), FontStyle.Bold);
+            crosshair.enabled = false;
             toastText = UiKit.Label(hud.transform, "", 22, UiKit.Brass2, TextAnchor.MiddleCenter, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -170), new Vector2(1100, 40));
             playersText = UiKit.Label(hud.transform, "", 16, UiKit.Ink, TextAnchor.UpperRight, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-170, -70), new Vector2(300, 200));
             help = UiKit.Panel(hud.transform, "Ajuda", new Vector2(0, 0), new Vector2(0, 0), new Vector2(20, 20), new Vector2(380, 330)).gameObject;
             UiKit.Label(help.transform,
-                "<b>A pé</b>\nWASD andar · Shift correr · Espaço saltar\nRato olhar · Roda afastar a câmara\nF pegar no leme da nave mais próxima\nFora do convés: jetpack WASD, Espaço/Ctrl sobe/desce\n\n" +
-                "<b>Ao leme</b>\nW/S impulso · A/D lateral · Espaço/Ctrl subir/descer\nRato ou setas picar e guinar · Q/E rolar\nShift pós-combustão · J cruzeiro · X assistência\nF largar o leme\n\nH esconder ajuda · Esc pausa",
+                "<b>A pé</b>\nWASD andar · Shift correr · Espaço saltar (Shift+Espaço salto longo)\nRato olhar · Roda afastar a câmara\nF leme, canhão ou bote mais próximo\nFora do convés: jetpack WASD, Espaço/Ctrl sobe/desce\n\n" +
+                "<b>Ao leme</b>\nW/S impulso · A/D lateral · Espaço/Ctrl subir/descer\nRato ou setas picar e guinar · Q/E rolar\nShift pós-combustão · J cruzeiro · X assistência\nClique canhões de proa · Z/C bordadas\nF largar o leme (no bote: atracar)\n\n<b>Ao canhão</b>\nRato apontar · Clique disparar · F largar\n\nH esconder ajuda · Esc pausa",
                 15, UiKit.Ink, TextAnchor.UpperLeft, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(-24, -20)).supportRichText = true;
             UiKit.Panel(hud.transform, "Mira", new Vector2(.5f, .5f), new Vector2(.5f, .5f), Vector2.zero, new Vector2(4, 4), UiKit.Brass2);
         }
@@ -119,17 +121,18 @@ namespace Starfall.UI
                 case PirateMode.Helm:
                     var s = me.Ship;
                     status = $"Ao leme da <b>{s.DisplayName}</b> ({s.Info.Label}) · {Mathf.RoundToInt(s.Speed):N0} m/s · impulso {Mathf.RoundToInt(Mathf.Max(0, s.ThrustLevel) * 100)}%\n" +
-                             $"{(s.Assist ? "Assistência ligada" : "Voo newtoniano")}{(s.Cruise ? " · CRUZEIRO" : "")} · {where}";
+                             $"Casco {Mathf.CeilToInt(s.Hull.Value)}/{Mathf.RoundToInt(s.MaxHull)} · {(s.Assist ? "Assistência ligada" : "Voo newtoniano")}{(s.Cruise ? " · CRUZEIRO" : "")} · {where}";
                     break;
                 case PirateMode.Deck:
-                    status = $"A pé no convés da <b>{me.Ship.DisplayName}</b> · {where}"; break;
+                case PirateMode.Cannon:
+                    status = $"{(me.Mode == PirateMode.Cannon ? "Ao canhão" : "A pé")} no convés da <b>{me.Ship.DisplayName}</b> · casco {Mathf.CeilToInt(me.Ship.Hull.Value)}/{Mathf.RoundToInt(me.Ship.MaxHull)} · {where}"; break;
                 default:
                     status = me.Grounded && me.StandingOn != null ? $"Em terra em <b>{me.StandingOn.Name}</b> · gravidade {me.StandingOn.SurfaceG / 9.8f:0.00} g" : $"No espaço com o jetpack · {where}";
                     break;
             }
             statusText.text = status; statusText.supportRichText = true;
-            var helm = me.Mode == PirateMode.Helm ? null : me.HelmInReach();
-            promptText.text = me.Mode == PirateMode.Helm ? "" : helm != null ? (helm.Pilot.Value == ShipNet.NoPilot ? $"F — pegar no leme da {helm.DisplayName}" : $"{helm.DisplayName}: o leme está ocupado") : "";
+            promptText.text = me.Prompt();
+            if (crosshair) crosshair.enabled = me.Mode == PirateMode.Cannon;
             int n = PirateNet.All.Count;
             playersText.text = $"{n} pirata{(n == 1 ? "" : "s")} neste sistema";
             UpdateMarkers(me);

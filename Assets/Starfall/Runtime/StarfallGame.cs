@@ -184,8 +184,11 @@ namespace Starfall
             var sys = universe.Sys;
             var home = universe.Bodies.Find(b => b.Planet != null && b.Planet.Index == sys.HomePlanet);
             foreach (var p in sys.Parked)
-                SpawnShip(new ShipSpec { Class = (byte)p.Class, Faction = (byte)p.Faction, Paint = p.PaintSeed, Name = new FixedString32Bytes(p.Name) },
+            {
+                var ps = SpawnShip(new ShipSpec { Class = (byte)p.Class, Faction = (byte)p.Faction, Paint = p.PaintSeed, Name = Fs32(p.Name) },
                           home.Center + p.Offset * Config.WorldScale, Quaternion.Euler(0, p.Yaw, 0));
+                SpawnBoats(ps);
+            }
         }
 
         static readonly string[] StarterNames = { "Andorinha", "Gaivota Dourada", "Maré Alta", "Vento Norte", "Pérola Solar", "Cotovia", "Albatroz", "Estrela Errante" };
@@ -200,9 +203,10 @@ namespace Starfall
             var pos = universe.HomeSpawn(shipsGiven);
             var home = universe.Bodies.Find(b => b.Planet != null && b.Planet.Index == universe.Sys.HomePlanet);
             var rot = Quaternion.LookRotation(pos - home.Center, Vector3.up) * Quaternion.Euler(0, 90, 0);
-            var ship = SpawnShip(new ShipSpec { Class = (byte)ShipClass.Corveta, Faction = (byte)Faction.Livre, Paint = (int)(clientId * 7919 + 13), Name = new FixedString32Bytes(StarterNames[shipsGiven % StarterNames.Length]) }, pos, rot);
+            var ship = SpawnShip(new ShipSpec { Class = (byte)ShipClass.Corveta, Faction = (byte)Faction.Livre, Paint = (int)(clientId * 7919 + 13), Name = Fs32(StarterNames[shipsGiven % StarterNames.Length]) }, pos, rot);
             shipsGiven++;
             StarterShipGranted?.Invoke(ship, clientId);
+            foreach (var boat in SpawnBoats(ship)) StarterShipGranted?.Invoke(boat, clientId);
             var player = nm.ConnectedClients[clientId].PlayerObject;
             if (player) player.GetComponent<PirateNet>().StartAboardRpc(ship.NetworkObjectId);
         }
@@ -211,6 +215,33 @@ namespace Starfall
         {
             if (!nm.IsServer) return;
             foreach (var s in ShipNet.All.ToArray()) if (s.Pilot.Value == clientId) s.ReleaseHelmServer();
+        }
+
+        // lifeboats hanging from the davits of a freshly spawned ship
+        System.Collections.Generic.List<ShipNet> SpawnBoats(ShipNet mother)
+        {
+            var boats = new System.Collections.Generic.List<ShipNet>();
+            if (mother == null || mother.Model == null) return boats;
+            for (int i = 0; i < mother.Model.Davits.Count; i++)
+            {
+                var spec = new ShipSpec { Class = (byte)ShipClass.Bote, Faction = mother.Spec.Value.Faction, Paint = mother.Spec.Value.Paint + 31 * (i + 1), Name = Fs32($"Bote {i + 1} · {mother.DisplayName}") };
+                var go = Instantiate(shipPrefab);
+                var s = go.GetComponent<ShipNet>();
+                s.InitServer(spec, mother.transform.position, mother.transform.rotation);
+                s.InitDockedServer(mother, i);
+                var no = go.GetComponent<NetworkObject>(); no.DontDestroyWithOwner = true;
+                no.Spawn();
+                boats.Add(s);
+            }
+            return boats;
+        }
+
+        // FixedString32Bytes holds 29 bytes of UTF-8: cut long names on a character boundary
+        static FixedString32Bytes Fs32(string text)
+        {
+            var enc = System.Text.Encoding.UTF8;
+            while (enc.GetByteCount(text) > 29) text = text.Substring(0, text.Length - 1);
+            return new FixedString32Bytes(text);
         }
 
         ShipNet SpawnShip(ShipSpec spec, Vector3 pos, Quaternion rot)
