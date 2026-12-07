@@ -181,9 +181,7 @@ namespace Starfall.Explore
             var r = new Rng((uint)v * 131 + 7);
             var pts = new List<Vector3>(); float lean = r.Range(-.06f, .06f);
             for (int i = 0; i <= 8; i++) { float y = i / 8f * .62f; pts.Add(new Vector3(Mathf.Sin(y * 4) * lean, y, Mathf.Cos(y * 3) * lean * .5f)); }
-            var trunk = MeshGen.Tube(pts, .05f, 9);
-            var tv = trunk.vertices; for (int i = 0; i < tv.Length; i++) { float flare = 1 + Mathf.Pow(Mathf.Clamp01(1 - tv[i].y / .12f), 2) * 1.4f; tv[i] = new Vector3(tv[i].x * flare, tv[i].y, tv[i].z * flare); }
-            trunk.vertices = tv; trunk.RecalculateNormals();
+            var trunk = Bark(pts, .055f, .036f, 10, true);
             var parts = new List<(Mesh, Matrix4x4)> { (trunk, Matrix4x4.identity) };
             var blobs = new List<(Vector3, float)> { (new Vector3(0, .78f, 0), .27f) };
             for (int i = 0; i < 5; i++)
@@ -193,12 +191,40 @@ namespace Starfall.Explore
                 blobs.Add((c, r.Range(.16f, .22f)));
                 if (i < 2)
                 {
-                    var limb = MeshGen.Tube(new List<Vector3> { new Vector3(0, .45f, 0), Vector3.Lerp(new Vector3(0, .45f, 0), c, .5f) + Vector3.up * .05f, c }, .022f, 6);
+                    var limb = Bark(new List<Vector3> { new Vector3(0, .45f, 0), Vector3.Lerp(new Vector3(0, .45f, 0), c, .5f) + Vector3.up * .05f, c }, .026f, .012f, 6, false);
                     parts.Add((limb, Matrix4x4.identity));
                 }
             }
             var crown = far ? CardCrown(blobs.ToArray(), 7, .3f, (uint)v + 50) : CardCrown(blobs.ToArray(), 30, .17f, (uint)v + 50);
             return TwoPart(Combine(parts.ToArray()), crown);
+        }
+
+        /// <summary>Tapering bark tube along a path with outward winding and radial normals (MeshGen.Tube rendered its inside, so trunks read black).</summary>
+        static Mesh Bark(List<Vector3> path, float r0, float r1, int seg, bool flare)
+        {
+            var b = new MeshBuilder(); int n = path.Count;
+            for (int k = 0; k < n; k++)
+            {
+                var t = (path[Mathf.Min(n - 1, k + 1)] - path[Mathf.Max(0, k - 1)]).normalized;
+                var ax = Vector3.Cross(t, Mathf.Abs(t.y) > .9f ? Vector3.forward : Vector3.up).normalized; var az = Vector3.Cross(ax, t);
+                float f = k / (float)(n - 1), rad = Mathf.Lerp(r0, r1, f) * (flare ? 1 + Mathf.Pow(Mathf.Clamp01(1 - f * 6), 2) * 1.3f : 1);
+                for (int j = 0; j <= seg; j++)
+                {
+                    float a = j / (float)seg * Mathf.PI * 2; var dir = ax * Mathf.Cos(a) + az * Mathf.Sin(a);
+                    b.V.Add(path[k] + dir * rad); b.N.Add(dir); b.UV.Add(new Vector2(j / (float)seg * 2, f * 3));
+                }
+            }
+            for (int k = 0; k < n - 1; k++)
+                for (int j = 0; j < seg; j++)
+                {
+                    int a0 = k * (seg + 1) + j, b0 = a0 + 1, c0 = a0 + seg + 1, d0 = c0 + 1;
+                    b.I.Add(a0); b.I.Add(c0); b.I.Add(b0); b.I.Add(b0); b.I.Add(c0); b.I.Add(d0);
+                }
+            var m = b.ToMesh("bark");
+            // winding depends on the frame's handedness: flip if the first triangle faces inward
+            var v0 = b.V[b.I[0]]; var fn = Vector3.Cross(b.V[b.I[1]] - v0, b.V[b.I[2]] - v0);
+            if (Vector3.Dot(fn, b.N[b.I[0]]) < 0) { var tri = m.triangles; for (int i = 0; i < tri.Length; i += 3) (tri[i + 1], tri[i + 2]) = (tri[i + 2], tri[i + 1]); m.triangles = tri; }
+            return m;
         }
 
         /// <summary>A ribbon card following a path (texture v runs base to tip), for boughs and fronds that bend.</summary>
@@ -223,7 +249,7 @@ namespace Starfall.Explore
         static Mesh PineTree(int v, bool far)
         {
             var r = new Rng((uint)v * 71 + 5);
-            var trunk = MeshGen.Cylinder(.012f, .035f, 1f, 8);
+            var trunk = Bark(new List<Vector3> { new Vector3(0, -.5f, 0), Vector3.zero, new Vector3(0, .5f, 0) }, .035f, .012f, 8, true);
             var b = new MeshBuilder(); int tiers = far ? 4 : 8;
             for (int t = 0; t < tiers; t++)
             {
