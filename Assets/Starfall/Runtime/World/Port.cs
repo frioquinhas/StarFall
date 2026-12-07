@@ -182,6 +182,9 @@ namespace Starfall.World
             }
             // a town of sandstone houses with pyramid roofs and lit windows, leaving streets toward the spire
             var pyramid = MeshGen.Cylinder(0, .72f, 1, 4, true);
+            // when the art thread's houses exist, the town is built from them instead (placed in Dress)
+            bool artHouses = ArtLibrary.Model("Port/CasaA") != null;
+            var houseSpots = new List<(Vector3 at, float w, float dd, float h, float yaw)>();
             for (int i = 0; i < 90; i++)
             {
                 float a = r.Range(0, Mathf.PI * 2), d = r.Range(32, R * .82f);
@@ -189,6 +192,7 @@ namespace Starfall.World
                 var at = L.Center + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * d;
                 float w = r.Range(7, 15), dd = r.Range(7, 15), h = r.Range(8, 26) * (1.2f - d / R * .6f);
                 var rot = Quaternion.Euler(0, a * Mathf.Rad2Deg + r.Range(-10, 10), 0);
+                if (artHouses) { houseSpots.Add((at, w, dd, h, rot.eulerAngles.y)); continue; }
                 Box(stone, at + Vector3.up * h / 2, new Vector3(w, h, dd), rot);
                 Add(pyramid, r.Chance(.6f) ? roofTeal : roofRust, at + Vector3.up * (h + 2.5f), rot * Quaternion.Euler(0, 45, 0), new Vector3(w * 1.05f, 5, dd * 1.05f));
                 int rows = Mathf.Max(1, Mathf.FloorToInt(h / 6));
@@ -242,14 +246,26 @@ namespace Starfall.World
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = kv.Key;
             }
-            Dress(L, root, r);
+            Dress(L, root, r, houseSpots);
             return root;
         }
 
         // Hand-made art pieces (Blender, art thread) placed over the procedural base; each is skipped if missing.
-        static void Dress(PortLayout L, Transform root, Rng r)
+        static void Dress(PortLayout L, Transform root, Rng r, List<(Vector3 at, float w, float dd, float h, float yaw)> houseSpots)
         {
             var dress = new GameObject("Adereços").transform; dress.SetParent(root, false);
+            // the town: the art houses (dock house, leaning domed tower, long shop) mixed by seed, turned in quarter turns,
+            // scaled to the plot so the island keeps its density; tall plots near the spire favour the towers
+            foreach (var (at, w, dd, h, yaw) in houseSpots)
+            {
+                string kind = h > 17 ? (r.Chance(.65f) ? "CasaB" : "CasaA") : (r.Chance(.5f) ? "CasaA" : r.Chance(.6f) ? "CasaC" : "CasaB");
+                var hg = ArtLibrary.Port(kind, dress);
+                if (hg == null) continue;
+                float foot = kind == "CasaC" ? 7f : kind == "CasaB" ? 4f : 5f;
+                float sc = Mathf.Clamp(Mathf.Min(w, dd) / foot * 1.15f, 1.3f, 2.6f);
+                hg.transform.SetPositionAndRotation(at, Quaternion.Euler(0, yaw + 90 * r.Int(0, 3), 0));
+                hg.transform.localScale *= sc;
+            }
             // warm town glow: a few big soft lights over the plaza and up the spire, so the port reads from afar
             // even with the star behind it (the film's ports are always lit like a harbour at dusk)
             for (int i = 0; i < 5; i++)
