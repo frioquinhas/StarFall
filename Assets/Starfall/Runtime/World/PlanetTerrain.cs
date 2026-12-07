@@ -73,7 +73,10 @@ namespace Starfall.World
             h += Mathf.Abs(g.N2.Fbm(d.x * 5, d.y * 5, d.z * 5, 4)) * .15f - .07f;
             // under the sea: a real seabed that shelves from the shoreline down to 60 m, so the water shader gets depth
             // for shallow colour and shore foam (IsSea stays true: anything at or below the radius is sea)
-            if (h < g.Sea) return g.R - Mathf.Min(60f, (g.Sea - h) * 400f);
+            // The noise is almost flat at the coast (a 60 m drop took ~15 km), so a coarse LOD chunk next to a fine one could
+            // flip whole triangles between wet and dry and the coastline followed chunk edges. A small bank (dry land starts
+            // .5 m above the water, the seabed 1 m below it) gives every LOD the same sign on each side of the shore.
+            if (h < g.Sea) return g.R - 1f - Mathf.Min(59f, (g.Sea - h) * 3000f);
             float land = Mathf.Max(0, h - g.Sea) / Mathf.Max(.05f, 1 - g.Sea);
             float shore = Mathf.Clamp01(land * 12f);
             float hills = Mathf.Pow(land, 1.3f) * g.Relief;
@@ -82,7 +85,7 @@ namespace Starfall.World
             float ridge = 1 - Mathf.Abs(g.D.Fbm(d.x * k1 * .35f, d.y * k1 * .35f, d.z * k1 * .35f, 4));
             hills += ridge * ridge * Mathf.Clamp01(land * 2.5f - .3f) * g.Relief * .45f;
             float detail = g.D.Fbm(d.x * k1, d.y * k1, d.z * k1, 4) * 14f + g.D.Fbm(d.x * k2, d.y * k2, d.z * k2, 3) * 2.2f;
-            return g.R + hills + detail * shore;
+            return g.R + .5f + hills + detail * shore;
         }
 
         /// <summary>Ground colour (0..1 linear-ish sRGB values as the planet texture uses), smoothness and lava glow
