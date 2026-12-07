@@ -47,17 +47,22 @@ Shader "Starfall/StarSurface"
         float mu = saturate(dot(n, viewDir));
         float t = _Time.y;
         float3 p = i.dirOS * _Scale;
-        // granulation: two layers drifting against each other
-        float g = Fbm(p + float3(t * 0.05, 0, t * 0.03)) * 0.6 + Fbm(p * 2.3 - float3(0, t * 0.08, 0)) * 0.4;
-        g = smoothstep(0.3, 0.75, g);
-        // spots: rare, large, slow
+        // granulation: big slow supergranules carrying fine boiling cells with dark orange lanes between them
+        float g1 = Fbm(p + float3(t * 0.05, 0, t * 0.03));
+        float3 q = i.dirOS * _Scale * 4.5;
+        float cells = Fbm(q + float3(0, t * 0.12, t * 0.07) + g1 * 2.0);
+        float g = saturate(smoothstep(0.35, 0.7, g1) * 0.45 + smoothstep(0.38, 0.62, cells) * 0.75);
+        // spots: rare, large, slow, with a softer penumbra
         float s = Fbm(i.dirOS * 3.0 + t * 0.004);
         float spot = smoothstep(0.66, 0.74, s);
-        float limb = 0.35 + 0.65 * pow(mu, 0.45);
-        float3 hot = lerp(_Color.rgb, float3(1, 1, 1), 0.55);
-        float3 col = lerp(_Color.rgb * 0.45, hot, g) * limb;
-        col *= 1.0 - spot * 0.7;
-        col += _Color.rgb * pow(1.0 - mu, 4.0) * 0.35;     // glowing rim
+        float pen = smoothstep(0.6, 0.68, s) - spot;
+        float limb = 0.3 + 0.7 * pow(mu, 0.5);
+        float3 lane = _Color.rgb * float3(0.5, 0.32, 0.18);
+        float3 hot = lerp(_Color.rgb, float3(1, 0.96, 0.85), 0.45);
+        float3 col = lerp(lane, hot, g);
+        col *= lerp(float3(1.0, 0.45, 0.2), float3(1, 1, 1), pow(mu, 0.6)) * limb;   // the limb reddens as well as darkens
+        col *= 1.0 - spot * 0.75 - pen * 0.3;
+        col += _Color.rgb * float3(1, 0.6, 0.35) * pow(1.0 - mu, 5.0) * 0.6;   // chromosphere glow at the very edge
         return float4(col * _Intensity, 1);
     }
     ENDHLSL
