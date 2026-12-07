@@ -3,6 +3,7 @@
 // encounters pass by after a while.
 using System.Collections.Generic;
 using Starfall.Core;
+using Starfall.Gen;
 using Starfall.Gameplay.Quests;
 using Starfall.Net;
 using Starfall.World;
