@@ -268,6 +268,16 @@ namespace Starfall.EditorTools
             }
             var rot = frame * Quaternion.Euler(s.Pitch, s.Yaw, 0);
             var pos = pivot - rot * Vector3.forward * dist;
+            if (s.Target == "ground")
+            {   // keep the lens above both the rendered ground and the sea surface, or the shot looks out from under the water
+                var cb = U.Nearest(pos, out _);
+                if (cb != null && !cb.IsStar && PlanetTerrain.Has(cb))
+                {
+                    var cu = (pos - cb.Center).normalized;
+                    float floor = Mathf.Max(PlanetTerrain.GroundUnder(cb, pos), cb.Radius) + 1.5f;
+                    if ((pos - cb.Center).magnitude < floor) pos = cb.Center + cu * floor;
+                }
+            }
             if (rig) rig.enabled = false;
             var oldPos = cam.transform.position; var oldRot = cam.transform.rotation;
             cam.transform.SetPositionAndRotation(pos, rot);
