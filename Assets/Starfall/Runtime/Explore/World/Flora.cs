@@ -51,11 +51,11 @@ namespace Starfall.Explore
                 case PlanetType.Oceanico:
                     K(Tree(3, false), bark, .002f, 4f, 8f, 400, .04f, false, .1f, Leaf(new Color(.16f, .42f, .32f)));
                     K(Grass(2), Leaf(new Color(.2f, .48f, .38f)), .35f, .6f, 1.4f, 55, 0, true);
-                    K(Fan(), ExploreArt.Glowing(new Color(.3f, .8f, .85f), new Color(.2f, .9f, 1f), .5f), .006f, .8f, 2.2f, 160, 0, true);
+                    K(Fan(), ExploreArt.Glowing(new Color(.3f, .7f, .8f), new Color(.2f, .9f, 1f), .22f), .004f, .8f, 2.2f, 160, 0, true);
                     break;
                 case PlanetType.Exotico:
                     K(Mushroom(1), stalkMat, .003f, 4f, 11f, 420, .08f, false, .1f, ExploreArt.Glowing(new Color(.75f, .45f, .9f), new Color(.6f, .3f, 1f), .35f));
-                    K(Fan(), ExploreArt.Glowing(new Color(.95f, .5f, .8f), new Color(1f, .4f, .8f), .6f), .02f, .6f, 2f, 160, 0, true);
+                    K(Fan(), ExploreArt.Glowing(new Color(.95f, .5f, .8f), new Color(1f, .4f, .8f), .3f), .014f, .6f, 2f, 160, 0, true);
                     K(Grass(3), Leaf(new Color(.55f, .35f, .7f)), .3f, .5f, 1.2f, 55, 0, true);
                     K(Bulbs(), ExploreArt.Glowing(new Color(.5f, 1f, .9f), new Color(.3f, 1f, .85f), 1.5f), .03f, .3f, .8f, 120);
                     break;
@@ -141,12 +141,23 @@ namespace Starfall.Explore
 
         static Mesh Fan()
         {
-            var b = new MeshBuilder();
-            b.Grid(10, 6, (u, v) => { float a = (u - .5f) * 2.2f; float rr = v * .5f; return new Vector3(Mathf.Sin(a) * rr, v * .9f + Mathf.Cos(a) * .05f, Mathf.Sin(u * 12) * .02f); });
-            int count = b.V.Count, tris = b.I.Count;
-            for (int k = 0; k < count; k++) { b.V.Add(b.V[k]); b.UV.Add(b.UV[k]); }
-            for (int k = 0; k < tris; k += 3) { b.I.Add(b.I[k] + count); b.I.Add(b.I[k + 2] + count); b.I.Add(b.I[k + 1] + count); }
-            return b.ToMesh("fan", true);
+            // three cupped, ruffle-edged fans of different heights growing from one foot, double-sided
+            var parts = new List<(Mesh, Matrix4x4)>();
+            for (int f = 0; f < 3; f++)
+            {
+                var b = new MeshBuilder(); float hgt = 1f - f * .2f, ph = f * 1.7f;
+                b.Grid(16, 8, (u, v) =>
+                {
+                    float a = (u - .5f) * 2.4f, ruffle = 1 + .12f * Mathf.Sin(u * Mathf.PI * 9 + ph) * v;
+                    float rr = Mathf.Pow(v, .8f) * .5f * ruffle;
+                    return new Vector3(Mathf.Sin(a) * rr, v * .9f * hgt + Mathf.Cos(a) * .05f, -Mathf.Cos(a) * rr * .35f + Mathf.Sin(u * 14 + ph) * .025f * v);
+                });
+                int count = b.V.Count, tris = b.I.Count;
+                for (int k = 0; k < count; k++) { b.V.Add(b.V[k]); b.UV.Add(b.UV[k]); }
+                for (int k = 0; k < tris; k += 3) { b.I.Add(b.I[k] + count); b.I.Add(b.I[k + 2] + count); b.I.Add(b.I[k + 1] + count); }
+                parts.Add((b.ToMesh("fan", true), M(new Vector3((f - 1) * .08f, 0, f * .05f), new Vector3(f == 1 ? -8 : 10, f * 55 - 50, (f - 1) * 14), Vector3.one)));
+            }
+            return Combine(parts.ToArray());
         }
 
         static Mesh Grass(int v)

@@ -77,18 +77,19 @@ namespace Starfall.Explore
         public static Material Stone(PlanetType t) => Build("stone" + t, () =>
         {
             var tint = StoneTint(t);
-            float H(float u, float v) { float c = TF(u, v, 6, 5); float crack = Mathf.Abs(TF(u, v, 3, 3, 9)); return c * .6f + Mathf.SmoothStep(0, .08f, crack) * .4f; }
+            float H(float u, float v) { float c = TF(u, v, 6, 5); float crack = Mathf.Abs(TF(u, v, 3, 3, 9)); return c * .7f + Mathf.SmoothStep(0, .025f, crack) * .3f; }
             var alb = Tex(256, true, (u, v) =>
             {
                 float n = TF(u, v, 8, 5), crack = Mathf.Abs(TF(u, v, 3, 3, 9)), moss = TF(u, v, 4, 3, 21);
-                var c = tint * (.78f + n * .35f);
-                c = Color.Lerp(c * .45f, c, Mathf.SmoothStep(0, .08f, crack));          // dark cracks
+                float grain = TF(u, v, 32, 2, 5);
+                var c = tint * (.84f + n * .22f + grain * .06f);                          // soft weathering, fine grain
+                c = Color.Lerp(c * .62f, c, Mathf.SmoothStep(0, .022f, crack));          // thin hairline cracks
                 if (t is PlanetType.Verdejante or PlanetType.Oceanico) c = Color.Lerp(c, new Color(.28f, .4f, .2f), Mathf.Clamp01(moss * 2.5f - .3f) * .6f);
                 if (t == PlanetType.Gelado) c = Color.Lerp(c, Color.white, Mathf.Clamp01(moss * 3f - .2f) * .7f);
                 c.a = 1; return c;
             });
             var mask = Tex(128, false, (u, v) => { float n = TF(u, v, 8, 4); return new Color(0, .75f + n * .25f, 0, .18f + n * .12f); });
-            var m = Mats.Lit(Color.white, .3f, 0, alb); Mats.SetMask(m, mask); Normal(m, NormalFrom(H, 256, 4f), 1.2f);
+            var m = Mats.Lit(Color.white, .3f, 0, alb); Mats.SetMask(m, mask); Normal(m, NormalFrom(H, 256, 3f), .7f);
             return m;
         });
 
@@ -190,7 +191,7 @@ namespace Starfall.Explore
         /// <summary>A chipped, bevelled block of unit size (centre at the base).</summary>
         public static Mesh Block(int variant, float chip = .06f) => Cached($"block{variant}{chip}", () =>
         {
-            var m = MeshGen.Sphere(1, 24, 16); var v = m.vertices; var nz = new Noise(new Rng((uint)(variant * 131 + 11)));
+            var m = MeshGen.Sphere(1, 24, 16); var v = m.vertices; var uv = new Vector2[v.Length]; var nz = new Noise(new Rng((uint)(variant * 131 + 11)));
             for (int i = 0; i < v.Length; i++)
             {
                 var d = v[i].normalized;
@@ -199,7 +200,11 @@ namespace Starfall.Explore
                 float c = nz.Fbm(p.x * 3 + variant, p.y * 3, p.z * 3, 3) * chip;
                 p *= 1 + c;
                 v[i] = new Vector3(p.x * .5f, p.y * .5f + .5f, p.z * .5f);
+                // box-projected UVs: the sphere's own UVs pinch and streak on a squared block
+                float ax = Mathf.Abs(d.x), ay = Mathf.Abs(d.y), az = Mathf.Abs(d.z);
+                uv[i] = ax >= ay && ax >= az ? new Vector2(p.z, p.y) : ay >= az ? new Vector2(p.x, p.z) : new Vector2(p.x, p.y);
             }
+            m.uv = uv;
             m.vertices = v; m.RecalculateNormals(); m.RecalculateTangents(); m.RecalculateBounds();
             return m;
         });
