@@ -67,6 +67,7 @@ def wood_set(name, scan, tint, contrast, sat, smooth_base, lift=0.0, strip_green
 wood_set("SFA_HullWood", "Planks012", (1.38, 1.02, .72), 1.1, 1.0, .30, .03)
 wood_set("SFA_Deck", "WoodFloor043", (1.12, 1.0, .86), 1.0, .9, .18)
 wood_set("SFA_DarkWood", "Planks014", (.95, .78, .66), 1.05, .9, .35, strip_green=True)
+wood_set("SFA_Rock", "Rock029", (1.05, .92, .9), 1.1, .8, .1)
 wood_set("SFA_Spar", "Wood043", (1.5, 1.05, .7), 1.1, 1.2, .32, .05)
 
 # brass: gilded, softly worn. Base from scan micro-detail for breakup.
