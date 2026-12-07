@@ -139,7 +139,7 @@ namespace Starfall.World
                 m.SetFloat("_UVDetail", 1);   // UV1
                 m.SetVector("_UVDetailsMappingMask", new Vector4(0, 1, 0, 0));
                 m.SetTextureScale("_DetailMap", Vector2.one);
-                m.SetFloat("_DetailAlbedoScale", 1.1f); m.SetFloat("_DetailNormalScale", 1.2f); m.SetFloat("_DetailSmoothnessScale", .6f);
+                m.SetFloat("_DetailAlbedoScale", 1.1f); m.SetFloat("_DetailNormalScale", .9f); m.SetFloat("_DetailSmoothnessScale", 1f);
                 m.EnableKeyword("_DETAIL_MAP");
                 UnityEngine.Rendering.HighDefinition.HDMaterial.ValidateMaterial(m);
                 return m;
@@ -180,7 +180,7 @@ namespace Starfall.World
                     float dx = h[y * S + (x + 1) % S] - h[y * S + (x + S - 1) % S], dy = h[((y + 1) % S) * S + x] - h[((y + S - 1) % S) * S + x];
                     var n = new Vector3(-dx * 6f, -dy * 6f, 1).normalized;
                     byte B(float f) => (byte)Mathf.Clamp(Mathf.RoundToInt(f * 255), 0, 255);
-                    px[y * S + x] = new Color32(B(.5f + c * .32f), B(n.y * .5f + .5f), B(.5f - c * .25f), B(n.x * .5f + .5f));
+                    px[y * S + x] = new Color32(B(.5f + c * .32f), B(n.y * .5f + .5f), B(.42f - Mathf.Abs(c) * .15f), B(n.x * .5f + .5f));
                 }
             detailTex = new Texture2D(S, S, TextureFormat.RGBA32, true, true) { name = "Detalhe do terreno", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 8 };
             detailTex.SetPixels32(px); detailTex.Apply(true, true);
