@@ -59,6 +59,38 @@ namespace Starfall.Art
             foreach (var c in MarkersWithPrefix("Cannon_"))
                 Lamp("RailLamp_" + c.name, c.position + up * 1.3f * k, new Color(1f, .66f, .36f), 120f * k * k, 7f * k, false);
             AddReflectionProbe(k);
+            AddDeckProps(k);
+        }
+
+        // Real CC0 props (Poly Haven): a brass lantern hangs at every lamp, barrels, crates and a chest by the masts.
+        void AddDeckProps(float k)
+        {
+            float inv = 1f / Mathf.Max(.0001f, transform.lossyScale.x);   // props are authored in metres
+            foreach (var l in Lights)
+            {
+                var lan = ArtLibrary.Prop("Lantern_01", l.transform, false);
+                if (!lan) break;
+                lan.transform.localScale = Vector3.one * 1.6f * k * inv;
+                lan.transform.localPosition = new Vector3(0, -.3f * k * inv, 0);
+            }
+            var right = transform.right; var fwd = transform.forward; var up = transform.up;
+            int i = 0;
+            foreach (var m in MarkersWithPrefix("Mast_"))
+            {
+                Place(i % 2 == 0 ? "wine_barrel_01" : "wooden_crate_01", m.position + right * 1.3f * k + fwd * .9f * k, 1.1f * k, inv, i * 37f);
+                Place("wooden_crate_01", m.position - right * 1.2f * k - fwd * .7f * k, 1.0f * k, inv, i * 53f + 15f);
+                if (i == 0) Place("treasure_chest", m.position - right * 1.1f * k + fwd * 1.2f * k, 1.1f * k, inv, 80f);
+                i++;
+            }
+
+            void Place(string id, Vector3 world, float scale, float invS, float yaw)
+            {
+                var go = ArtLibrary.Prop(id, transform);
+                if (!go) return;
+                go.transform.position = world;
+                go.transform.rotation = transform.rotation * Quaternion.Euler(0, yaw, 0);
+                go.transform.localScale = Vector3.one * scale * invS;
+            }
         }
 
         // ------------------------------------------------------------------ reflections

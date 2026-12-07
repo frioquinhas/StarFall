@@ -77,6 +77,29 @@ namespace Starfall.Art
         public static GameObject Weapon(string name, Transform parent) => Spawn("Weapons/" + name, parent, Faction.Livre);
         public static GameObject Port(string piece, Transform parent) => Spawn("Port/" + piece, parent, Faction.Livre);
 
+        /// <summary>CC0 Poly Haven prop (Resources/StarfallArt/Props/&lt;id&gt;/&lt;id&gt;), keeps its own PBR materials.
+        /// Gets a BoxCollider around its renderers so players don't walk through it.</summary>
+        public static GameObject Prop(string id, Transform parent, bool collider = true)
+        {
+            var asset = Model("Props/" + id + "/" + id);
+            if (asset == null) return null;
+            var go = Object.Instantiate(asset, parent, false);
+            go.name = id;
+            if (collider)
+            {
+                var rs = go.GetComponentsInChildren<Renderer>();
+                if (rs.Length > 0)
+                {
+                    var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
+                    var bc = go.AddComponent<BoxCollider>();
+                    bc.center = go.transform.InverseTransformPoint(b.center);
+                    var sz = go.transform.InverseTransformVector(b.size);
+                    bc.size = new Vector3(Mathf.Abs(sz.x), Mathf.Abs(sz.y), Mathf.Abs(sz.z));
+                }
+            }
+            return go;
+        }
+
         /// <summary>Animated character: "Pirata", "Tripulante", "Mercador", "Guarda", "Taberneiro", "Pirata_F"...</summary>
         public static CharacterArt Character(string kind, Transform parent)
         {
