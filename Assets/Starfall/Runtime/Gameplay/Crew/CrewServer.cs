@@ -1,0 +1,154 @@
+// Server adapter for crews: one roster per player, wages from the quest wallet every game day, a share of every
+// reward, reactions to how jobs end, hardship when rivals strike, and recruits waiting at ports.
+using System.Collections.Generic;
+using Starfall.Gameplay.Quests;
+using Starfall.Gameplay.Rivals;
+using Unity.Netcode;
+using UnityEngine;
+
+namespace Starfall.Gameplay.Crew
+{
+    public sealed class CrewServer : MonoBehaviour
+    {
+        public static CrewServer Instance { get; private set; }
+        public readonly Dictionary<string, CrewRoster> Rosters = new();
+        /// <summary>Raised for every crew event (UI shows a log, audio plays a cheer or a grumble).</summary>
+        public static event System.Action<string, CrewEvent> CrewChanged;
+
+        readonly Dictionary<string, string> harbourOf = new();   // player -> port/station location id they are at
+        readonly List<CrewEvent> log = new();
+        bool hooked, rivalsHooked;
+        double lastTick;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (Instance) return;
+            var go = new GameObject("Starfall.CrewServer");
+            DontDestroyOnLoad(go);
+            Instance = go.AddComponent<CrewServer>();
+        }
+
+        public CrewRoster Of(string player)
+        {
+            if (!Rosters.TryGetValue(player, out var r)) Rosters[player] = r = new CrewRoster();
+            return r;
+        }
+
+        void Update()
+        {
+            var nm = NetworkManager.Singleton;
+            if (nm == null || !nm.IsServer || !nm.IsListening) return;
+            var qs = QuestServer.Instance;
+            if (!qs || qs.Book == null) return;
+            if (!hooked)
+            {
+                qs.Book.Finished += OnFinished;
+                qs.Book.Rewarded += OnRewarded;
+                qs.Arrived += OnArrived;
+                hooked = true;
+            }
+            if (!rivalsHooked && RivalServer.Instance && RivalServer.Instance.Rivals != null)
+            {
+                RivalServer.Instance.Rivals.Struck += p => { Of(p.PlayerId).Hardship(10f, log); Flush(p.PlayerId); };
+                rivalsHooked = true;
+            }
+            double now = nm.ServerTime.Time;
+            if (now - lastTick < 10) return;
+            lastTick = now;
+            int today = (int)(now / ReputationBook.SecondsPerGameDay);
+            foreach (var (player, roster) in Rosters)
+            {
+                qs.Wallet.TryGetValue(player, out int wallet);
+                roster.PayWages(today, ref wallet, log);
+                qs.Wallet[player] = wallet;
+                Flush(player);
+            }
+        }
+
+        void OnFinished(string player, Quest q, Outcome o)
+        {
+            Of(player).React(q, o, log);
+            Flush(player);
+        }
+
+        void OnRewarded(string player, Quest q, Effect e)
+        {
+            if (e.Kind != EffectKind.Money || e.Amount <= 0) return;
+            var roster = Of(player);
+            int share = roster.TakeShare((int)e.Amount);
+            if (share <= 0) return;
+            var qs = QuestServer.Instance;
+            qs.Wallet.TryGetValue(player, out int w);
+            qs.Wallet[player] = Mathf.Max(0, w - share);
+            GameplayServer.Notify(player, $"A tripulação ficou com {share} moedas da sua parte.");
+        }
+
+        void OnArrived(string player, int planetIndex, double now)
+        {
+            var qs = QuestServer.Instance;
+            harbourOf.Remove(player);
+            foreach (var id in qs.LocationsAt(planetIndex))
+            {
+                var l = qs.Context.Find(id);
+                if (l == null || (l.Kind != LocationKind.FloatingPort && l.Kind != LocationKind.Station)) continue;
+                harbourOf[player] = id;
+                if (Of(player).Members.Count < CrewRoster.MaxCrew)
+                    GameplayServer.Notify(player, $"Há marinheiros à procura de trabalho em {l.Name}.");
+                break;
+            }
+        }
+
+        void Flush(string player)
+        {
+            foreach (var ev in log)
+            {
+                GameplayServer.Notify(player, ev.Text);
+                CrewChanged?.Invoke(player, ev);
+            }
+            log.Clear();
+        }
+
+        // ---------- API for the crew UI ----------
+
+        /// <summary>Who is looking for a berth where the player is now (empty when not at a port or station).</summary>
+        public List<CrewMember> Candidates(ulong clientId)
+        {
+            string player = GameplayServer.PlayerId(clientId);
+            var qs = QuestServer.Instance;
+            if (!qs || !harbourOf.TryGetValue(player, out var loc)) return new List<CrewMember>();
+            double now = NetworkManager.Singleton.ServerTime.Time;
+            int epoch = (int)(now / ReputationBook.SecondsPerGameDay);
+            var list = Crew.Candidates(qs.Context.UniverseSeed, loc, epoch, qs.SideContextFor(player).Fame);
+            var roster = Of(player);
+            list.RemoveAll(c => roster.Members.Exists(m => m.Id == c.Id) || hired.Contains(c.Id));
+            return list;
+        }
+
+        readonly HashSet<string> hired = new();
+
+        /// <summary>Hires a candidate; the first day's wage is paid up front.</summary>
+        public bool Hire(ulong clientId, string candidateId)
+        {
+            string player = GameplayServer.PlayerId(clientId);
+            var c = Candidates(clientId).Find(x => x.Id == candidateId);
+            if (c == null) return false;
+            var qs = QuestServer.Instance;
+            qs.Wallet.TryGetValue(player, out int w);
+            if (w < c.Wage) { GameplayServer.Notify(player, $"{c.Name} quer ver dinheiro primeiro ({c.Wage} moedas)."); return false; }
+            if (!Of(player).Hire(c, NetworkManager.Singleton.ServerTime.Time, log)) return false;
+            qs.Wallet[player] = w - c.Wage;
+            hired.Add(c.Id);
+            Flush(player);
+            return true;
+        }
+
+        public bool Dismiss(ulong clientId, string memberId)
+        {
+            string player = GameplayServer.PlayerId(clientId);
+            bool ok = Of(player).Dismiss(memberId, log);
+            Flush(player);
+            return ok;
+        }
+    }
+}

@@ -29,6 +29,13 @@ namespace Starfall.Gameplay.Quests
         public GalaxySim Sim { get; private set; }
         public SideStories Side { get; private set; }
         public const int MaxActiveSide = 2;
+        /// <summary>A player came near a planet they were not near before (player id, planet index, server time).</summary>
+        public event System.Action<string, int, double> Arrived;
+        /// <summary>Locations anchored to a planet index (ports, stations, ruins on or around it).</summary>
+        public IEnumerable<string> LocationsAt(int planetIndex)
+        {
+            foreach (var (id, a) in anchors) if (a == planetIndex) yield return id;
+        }
         readonly HashSet<string> teased = new();   // "player|chain" rumours already told
         double lastSideCheck;
         public readonly Dictionary<string, int> Wallet = new();
@@ -214,6 +221,7 @@ namespace Starfall.Gameplay.Quests
             string planetId = "planet:" + b.Planet.Index;
             if (lastArrival.TryGetValue(player, out var last) && last == planetId) return;
             lastArrival[player] = planetId;
+            Arrived?.Invoke(player, b.Planet.Index, now);
             foreach (var (locId, anchor) in anchors)
                 if (anchor == b.Planet.Index) Book.Notify(player, ObjectiveKind.GoTo, null, locId, 1, now);
         }
