@@ -229,6 +229,9 @@ namespace Starfall.World
         {
             t.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = t.gameObject.AddComponent<MeshRenderer>(); r.sharedMaterial = mat;
+            // transparent shells (clouds, rings, glows) would cast solid shadow-map shadows: a 50 km ring or cloud
+            // sphere then blacks out the ground under it
+            if (mat && (mat.renderQueue >= 2501 || (mat.HasProperty("_SurfaceType") && mat.GetFloat("_SurfaceType") > .5f))) r.shadowCastingMode = ShadowCastingMode.Off;
         }
 
         void SetupLighting()
@@ -294,13 +297,23 @@ namespace Starfall.World
             // frame: pull exposure and the indirect boost down there (space keeps its own grade)
             if (grade != null && indirect != null)
             {
-                float dayAir = 0;
+                float dayAir = 0; var skyUp = Vector3.up;
                 var nb = Nearest(cp, out float nalt);
                 if (nb != null && !nb.IsStar && nb.Planet != null && nalt < nb.Radius * .3f)
                 {
                     var nup = (cp - nb.Center).normalized;
                     float day = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-.1f, .35f, Vector3.Dot(nup, -sunDir)));
                     dayAir = day * (1 - Mathf.SmoothStep(0, 1, nalt / (nb.Radius * .3f)));
+                    skyUp = nup;
+                }
+                // under a day sky the HDRI ambient is still black space: a shadowless sky light from straight above
+                // stands in for it, so shadowed slopes and valleys read blue-grey instead of black
+                if (fill)
+                {
+                    var nightRot = Quaternion.LookRotation(-sunDir + Vector3.down * .35f);
+                    fill.transform.rotation = dayAir > 0 ? Quaternion.Slerp(nightRot, Quaternion.LookRotation(-skyUp), dayAir) : nightRot;
+                    fill.color = Color.Lerp(new Color(.62f, .5f, .78f), new Color(.6f, .74f, 1f), dayAir);
+                    fill.intensity = Mathf.Lerp(.5f, 1.5f, dayAir);
                 }
                 grade.postExposure.value = Mathf.Lerp(-.15f, -.75f, dayAir);
                 grade.contrast.value = Mathf.Lerp(6f, 16f, dayAir);
