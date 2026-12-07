@@ -273,7 +273,7 @@ namespace Starfall.Net
             if (body != null && !body.IsStar && !onPort)
             {
                 var d = pos - body.Center; float dist = d.magnitude;
-                if (dist < body.Radius) { pos = body.Center + d / dist * body.Radius; float vn = Vector3.Dot(vel, d / dist); if (vn < 0) vel -= d / dist * vn; }
+                float ground = Starfall.World.PlanetTerrain.GroundUnder(body, pos); if (dist < ground) { pos = body.Center + d / dist * ground; float vn = Vector3.Dot(vel, d / dist); if (vn < 0) vel -= d / dist * vn; }
                 pos = Starfall.Explore.ExploreCollision.Resolve(body, pos, ref vel);   // ruins, wrecks and rocks on planets are solid
             }
             if (body != null && body.IsStar && surf < body.Radius * .3f) Hud.Toast("O calor da estrela está a queimar o teu casaco!");

@@ -1,0 +1,277 @@
+// Planet terrain: one height function per rocky planet (the same noise that paints its albedo map, so continents,
+// seas and mountains line up with the texture) and a cube-sphere quadtree of mesh chunks around the camera, so a
+// planet that is a smooth ball from orbit turns into hills, ridges and coastlines as you come down to land.
+//  - Height(body, dir): metres from the planet centre to the ground along a planet-local unit direction. It is the
+//    ground for pirates, ships and the exploration module (it replaces SurfaceQuery.Height).
+//  - The quadtree only runs on clients, only for the nearest planet, and only within a few radii of it; the base
+//    sphere is hidden while the terrain is shown. Chunk vertices are built on worker threads.
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Starfall.Core;
+using Starfall.Gen;
+using UnityEngine;
+
+namespace Starfall.World
+{
+    public static class PlanetTerrain
+    {
+        sealed class Gen
+        {
+            public Noise N, N2, D; public float R, Sea, Relief; public bool Flat; public Quaternion ToSurface;
+        }
+        static readonly Dictionary<Body, Gen> gens = new();
+
+        public static void Clear() { gens.Clear(); PlanetLod.ClearAll(); }
+
+        /// <summary>Called by Universe for every planet (headless too: servers need the same ground).</summary>
+        public static void Register(Body b, string seed, PlanetInfo P, Quaternion surfaceTilt)
+        {
+            var T = SystemGenerator.Types[P.Type];
+            gens[b] = new Gen
+            {
+                N = new Noise(Rng.Stream(seed, "pnoise" + P.Index)),
+                N2 = new Noise(Rng.Stream(seed, "pnoise2" + P.Index)),
+                D = new Noise(Rng.Stream(seed, "pdetail" + P.Index)),
+                R = b.Radius, Sea = T.Sea, Flat = P.Type == PlanetType.Gasoso,
+                Relief = Mathf.Clamp(b.Radius * .015f, 40f, 300f),
+                ToSurface = Quaternion.Inverse(surfaceTilt),
+            };
+        }
+
+        public static bool Has(Body b) => b != null && gens.TryGetValue(b, out var g) && !g.Flat;
+
+        /// <summary>Distance from the planet centre to the ground along a planet-local unit direction.</summary>
+        public static float Height(Body b, Vector3 dir)
+        {
+            if (b == null) return 0;
+            if (!gens.TryGetValue(b, out var g) || g.Flat) return b.Radius;
+            return Sample(g, (g.ToSurface * dir).normalized);
+        }
+
+        /// <summary>Ground distance under a world position (from the planet centre).</summary>
+        public static float GroundUnder(Body b, Vector3 world) => Height(b, b.T.InverseTransformDirection((world - b.Center).normalized));
+
+        // d is in the textured (tilted) surface frame, matching TextureGen.PlanetSync
+        static float Sample(Gen g, Vector3 d)
+        {
+            float h = g.N.Fbm(d.x * 1.8f, d.y * 1.8f, d.z * 1.8f, 7) * .9f + .5f;
+            h += Mathf.Abs(g.N2.Fbm(d.x * 5, d.y * 5, d.z * 5, 4)) * .15f - .07f;
+            float land = Mathf.Max(0, h - g.Sea) / Mathf.Max(.05f, 1 - g.Sea);
+            float shore = Mathf.Clamp01(land * 12f);
+            float hills = Mathf.Pow(land, 1.3f) * g.Relief;
+            // ridged mountains on high ground, rolling detail everywhere on land
+            float k1 = g.R / 420f, k2 = g.R / 70f;
+            float ridge = 1 - Mathf.Abs(g.D.Fbm(d.x * k1 * .35f, d.y * k1 * .35f, d.z * k1 * .35f, 4));
+            hills += ridge * ridge * Mathf.Clamp01(land * 2.5f - .3f) * g.Relief * .45f;
+            float detail = g.D.Fbm(d.x * k1, d.y * k1, d.z * k1, 4) * 14f + g.D.Fbm(d.x * k2, d.y * k2, d.z * k2, 3) * 2.2f;
+            return g.R + hills + detail * shore;
+        }
+
+        internal static Vector3 SurfaceDir(Body b, Vector3 dir) => gens.TryGetValue(b, out var g) ? (g.ToSurface * dir).normalized : dir;
+    }
+
+    /// <summary>Client-side quadtree chunks for the planet the camera is closest to.</summary>
+    public sealed class PlanetLod : MonoBehaviour
+    {
+        const int Res = 32;               // quads per chunk side
+        const float SplitK = 2.4f;        // split while camera distance < SplitK * chunk size
+        const float MinChunk = 60f;       // metres: smallest chunk edge
+        const int BuildsPerFrame = 6;
+
+        static readonly List<PlanetLod> all = new();
+        public static void ClearAll() { foreach (var l in all) if (l) Destroy(l.gameObject); all.Clear(); }
+
+        Body body; Material mat; Renderer baseSphere; Transform holder;
+        readonly Node[] roots = new Node[6];
+        static readonly Vector3[] faceN = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
+        static readonly Vector3[] faceA = { Vector3.forward, Vector3.back, Vector3.right, Vector3.right, Vector3.left, Vector3.right };
+        static readonly Vector3[] faceB = { Vector3.up, Vector3.up, Vector3.forward, Vector3.back, Vector3.up, Vector3.up };
+        int pending;
+
+        sealed class Node
+        {
+            public int Face, Depth; public Vector2 C; public float S;   // face coords centre, half extent
+            public Vector3 Centre; public float Edge;                    // planet-local centre on the ground, edge metres
+            public GameObject Go; public Task<ChunkData> Job; public Node[] Kids;
+            public bool Ready => Go != null;
+        }
+        sealed class ChunkData { public Vector3[] V, N; public Vector2[] UV; public int[] I; public Vector3 Origin; }
+
+        public static PlanetLod Attach(Body b, Material surfaceMat, Renderer baseSphere)
+        {
+            if (!PlanetTerrain.Has(b)) return null;
+            var go = new GameObject("Terreno LOD"); go.transform.SetParent(b.T, false);
+            var chunks = new GameObject("Pedaços"); chunks.transform.SetParent(go.transform, false); chunks.SetActive(false);
+            var l = go.AddComponent<PlanetLod>(); l.body = b; l.mat = surfaceMat; l.baseSphere = baseSphere; l.holder = chunks.transform;
+            all.Add(l);
+            return l;
+        }
+
+        void OnDestroy() { all.Remove(this); }
+
+        Node Make(int face, Vector2 c, float s, int depth)
+        {
+            var dir = Dir(face, c.x, c.y);
+            return new Node { Face = face, C = c, S = s, Depth = depth, Centre = dir * PlanetTerrain.Height(body, dir), Edge = body.Radius * s * 2f * .85f };
+        }
+
+        static Vector3 Dir(int f, float u, float v) => (faceN[f] + faceA[f] * u + faceB[f] * v).normalized;
+
+        void Update()
+        {
+            var cam = Camera.main; if (!cam || body == null) return;
+            var camLocal = body.T.InverseTransformPoint(cam.transform.position);
+            float alt = camLocal.magnitude - body.Radius;
+            bool near = alt < body.Radius * 2.5f && NearestToCamera(cam.transform.position);
+            if (!near)
+            {
+                if (holder.gameObject.activeSelf) { holder.gameObject.SetActive(false); if (baseSphere) baseSphere.enabled = true; }
+                return;
+            }
+            if (!holder.gameObject.activeSelf) holder.gameObject.SetActive(true);
+            pending = 0;
+            for (int f = 0; f < 6; f++)
+            {
+                roots[f] ??= Make(f, Vector2.zero, 1f, 0);
+                Visit(roots[f], camLocal);
+            }
+            bool allRoots = true; for (int f = 0; f < 6; f++) allRoots &= roots[f].Ready || Covered(roots[f]);
+            if (baseSphere) baseSphere.enabled = !allRoots;
+        }
+
+        bool NearestToCamera(Vector3 camPos)
+        {
+            var U = Universe.Instance; if (!U) return true;
+            var n = U.Nearest(camPos, out _);
+            return n == body;
+        }
+
+        static bool Covered(Node n) { if (n.Kids == null) return false; foreach (var k in n.Kids) if (!k.Ready && !Covered(k)) return false; return true; }
+
+        void Visit(Node n, Vector3 cam)
+        {
+            float d = Vector3.Distance(cam, n.Centre);
+            bool wantSplit = d < SplitK * n.Edge && n.Edge * .5f >= MinChunk;
+            if (wantSplit)
+            {
+                if (n.Kids == null)
+                {
+                    float h = n.S * .5f;
+                    n.Kids = new[]
+                    {
+                        Make(n.Face, n.C + new Vector2(-h, -h), h, n.Depth + 1), Make(n.Face, n.C + new Vector2(h, -h), h, n.Depth + 1),
+                        Make(n.Face, n.C + new Vector2(-h, h), h, n.Depth + 1), Make(n.Face, n.C + new Vector2(h, h), h, n.Depth + 1),
+                    };
+                }
+                bool kidsReady = true;
+                foreach (var k in n.Kids) { Visit(k, cam); kidsReady &= k.Ready || Covered(k); }
+                // keep the parent until every child can draw (no holes while chunks build)
+                if (n.Go) n.Go.SetActive(!kidsReady);
+                if (!kidsReady) Ensure(n);
+                return;
+            }
+            if (n.Kids != null && d > SplitK * n.Edge * 1.25f) { foreach (var k in n.Kids) Drop(k); n.Kids = null; }
+            if (n.Kids != null) foreach (var k in n.Kids) Hide(k);
+            Ensure(n);
+            if (n.Go) n.Go.SetActive(true);
+        }
+
+        static void Hide(Node n) { if (n.Go) n.Go.SetActive(false); if (n.Kids != null) foreach (var k in n.Kids) Hide(k); }
+
+        static void Drop(Node n)
+        {
+            if (n.Kids != null) foreach (var k in n.Kids) Drop(k);
+            if (n.Go) { var mf = n.Go.GetComponent<MeshFilter>(); if (mf && mf.sharedMesh) Destroy(mf.sharedMesh); Destroy(n.Go); }
+            n.Go = null; n.Job = null; n.Kids = null;
+        }
+
+        void Ensure(Node n)
+        {
+            if (n.Go) return;
+            if (n.Job == null)
+            {
+                if (pending >= BuildsPerFrame) return;
+                pending++;
+                var b = body; int face = n.Face; var c = n.C; float s = n.S; float skirt = n.Edge * .03f;
+                n.Job = Task.Run(() => BuildData(b, face, c, s, skirt));
+                return;
+            }
+            if (!n.Job.IsCompleted) return;
+            if (n.Job.IsFaulted) { Debug.LogException(n.Job.Exception); n.Job = null; return; }
+            var data = n.Job.Result; n.Job = null;
+            var mesh = new Mesh { name = "chunk" };
+            mesh.SetVertices(data.V); mesh.SetNormals(data.N); mesh.SetUVs(0, data.UV); mesh.SetTriangles(data.I, 0); mesh.RecalculateBounds(); mesh.RecalculateTangents();
+            var go = new GameObject("c"); go.transform.SetParent(holder, false); go.transform.localPosition = data.Origin;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = mat;
+            r.shadowCastingMode = n.Edge < 3000 ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+            n.Go = go;
+        }
+
+        static ChunkData BuildData(Body b, int face, Vector2 c, float s, float skirt)
+        {
+            int n = Res + 1, inner = n * n, ring = 4 * Res;
+            var V = new Vector3[inner + ring]; var N = new Vector3[inner + ring]; var UV = new Vector2[inner + ring];
+            var origin = Dir(face, c.x, c.y) * b.Radius;
+            float step = 2f * s / Res;
+            var dirs = new Vector3[inner]; var hs = new float[inner];
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++)
+                {
+                    int k = j * n + i; float u = c.x - s + i * step, v = c.y - s + j * step;
+                    var d = Dir(face, u, v); float h = PlanetTerrain.Height(b, d);
+                    dirs[k] = d; hs[k] = h; V[k] = d * h - origin;
+                }
+            // normals from neighbouring samples (one step out at the borders, so chunks shade seamlessly)
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++)
+                {
+                    int k = j * n + i; float u = c.x - s + i * step, v = c.y - s + j * step;
+                    Vector3 P(float uu, float vv) { var d = Dir(face, uu, vv); return d * PlanetTerrain.Height(b, d); }
+                    var px = i < Res ? V[k + 1] + origin : P(u + step, v); var mx = i > 0 ? V[k - 1] + origin : P(u - step, v);
+                    var py = j < Res ? V[k + n] + origin : P(u, v + step); var my = j > 0 ? V[k - n] + origin : P(u, v - step);
+                    var nn = Vector3.Cross(py - my, px - mx).normalized;
+                    if (Vector3.Dot(nn, dirs[k]) < 0) nn = -nn;
+                    N[k] = nn;
+                }
+            // equirectangular UVs in the textured frame, unwrapped across the date line within the chunk
+            float minU = 1, maxU = 0;
+            for (int k = 0; k < inner; k++)
+            {
+                var sd = PlanetTerrain.SurfaceDir(b, dirs[k]);
+                float uu = Mathf.Atan2(sd.z, sd.x) / (Mathf.PI * 2); if (uu < 0) uu += 1;
+                UV[k] = new Vector2(uu, Mathf.Asin(Mathf.Clamp(sd.y, -1, 1)) / Mathf.PI + .5f);
+                minU = Mathf.Min(minU, uu); maxU = Mathf.Max(maxU, uu);
+            }
+            if (maxU - minU > .5f) for (int k = 0; k < inner; k++) if (UV[k].x < .5f) UV[k].x += 1;
+            var I = new List<int>(Res * Res * 6 + ring * 12);
+            // Unity's front face for (a, b, c) has normal Cross(b - a, c - a): pick the winding that faces outward
+            bool flip = Vector3.Dot(Vector3.Cross(faceB[face], faceA[face]), faceN[face]) < 0;
+            for (int j = 0; j < Res; j++)
+                for (int i = 0; i < Res; i++)
+                {
+                    int a = j * n + i, bb = a + 1, cc = a + n, dd = cc + 1;
+                    if (!flip) { I.Add(a); I.Add(cc); I.Add(bb); I.Add(bb); I.Add(cc); I.Add(dd); }
+                    else { I.Add(a); I.Add(bb); I.Add(cc); I.Add(bb); I.Add(dd); I.Add(cc); }
+                }
+            // skirts: a strip hanging down from every border vertex hides cracks between chunks of different size
+            var border = new List<int>(ring);
+            for (int i = 0; i < Res; i++) border.Add(i);                    // bottom, left to right
+            for (int j = 0; j < Res; j++) border.Add(j * n + Res);          // right, bottom to top
+            for (int i = Res; i > 0; i--) border.Add(Res * n + i);          // top, right to left
+            for (int j = Res; j > 0; j--) border.Add(j * n);                // left, top to bottom
+            for (int e = 0; e < ring; e++)
+            {
+                int src = border[e], k = inner + e;
+                V[k] = V[src] - dirs[src] * skirt; N[k] = N[src]; UV[k] = UV[src];
+            }
+            for (int e = 0; e < ring; e++)
+            {
+                int a = border[e], bb = border[(e + 1) % ring], a2 = inner + e, b2 = inner + (e + 1) % ring;
+                I.Add(a); I.Add(bb); I.Add(a2); I.Add(bb); I.Add(b2); I.Add(a2);
+                I.Add(a); I.Add(a2); I.Add(bb); I.Add(bb); I.Add(a2); I.Add(b2);   // both windings: skirts never vanish
+            }
+            return new ChunkData { V = V, N = N, UV = UV, I = I.ToArray(), Origin = origin };
+        }
+    }
+}

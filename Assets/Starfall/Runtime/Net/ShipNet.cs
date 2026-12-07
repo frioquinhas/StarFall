@@ -382,7 +382,7 @@ namespace Starfall.Net
                 foreach (var b in U.Bodies)
                 {
                     if (b.IsStar) continue;   // the star is not a floor: the server tears the ship apart on contact
-                    var d = pos - b.Center; float dist = d.magnitude, min = b.Radius + Model.Scale * 2.2f;
+                    var d = pos - b.Center; float dist = d.magnitude, min = (dist < b.Radius * 1.1f ? PlanetTerrain.GroundUnder(b, pos) : b.Radius) + Model.Scale * 2.2f;
                     if (dist >= min) continue;
                     var n = d / dist; pos = b.Center + n * min;
                     float vn = Vector3.Dot(vel, n);

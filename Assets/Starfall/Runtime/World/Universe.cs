@@ -122,6 +122,9 @@ namespace Starfall.World
             Mats.SetMask(mat, TextureGen.Upload(px.Mask, px.W, px.H, false));
             if (px.Emissive != null) Mats.SetEmissive(mat, Color.white * 3f, TextureGen.Upload(px.Emissive, px.W, px.H, true));
             Renderable(surface, MeshGen.Sphere(R, 160, 96), mat);
+            var body = new Body { Name = P.Name, T = g, Radius = R, SurfaceG = 9.8f * P.Gravity * .6f, Planet = P };
+            PlanetTerrain.Register(body, Sys.Seed, P, surface.localRotation);
+            PlanetLod.Attach(body, mat, surface.GetComponent<MeshRenderer>());
             if (px.Clouds != null)
             {
                 var c = new GameObject("Nuvens").transform; c.SetParent(surface, false);
@@ -165,7 +168,7 @@ namespace Starfall.World
                 Renderable(moon, MeshGen.Sphere(mrR, 48, 32), Mats.Lit(Color.HSVToRGB(mr.Range(.05f, .12f), .15f, mr.Range(.35f, .6f)), .1f));
                 Bodies.Add(new Body { Name = "Lua de " + P.Name, T = moon, Radius = mrR, SurfaceG = 1.6f });
             }
-            Bodies.Add(new Body { Name = P.Name, T = g, Radius = R, SurfaceG = 9.8f * P.Gravity * .6f, Planet = P });
+            Bodies.Add(body);
         }
 
         // dedicated server: only the bodies that matter for gravity and collisions
@@ -178,7 +181,9 @@ namespace Starfall.World
             foreach (var P in Sys.Planets)
             {
                 var g = new GameObject(P.Name).transform; g.SetParent(root, false); g.position = P.PositionAt(0) * WS;
-                Bodies.Add(new Body { Name = P.Name, T = g, Radius = P.Radius * WS, SurfaceG = 9.8f * P.Gravity * .6f, Planet = P });
+                var body = new Body { Name = P.Name, T = g, Radius = P.Radius * WS, SurfaceG = 9.8f * P.Gravity * .6f, Planet = P };
+                PlanetTerrain.Register(body, Sys.Seed, P, Quaternion.Euler(0, 0, P.Tilt * Mathf.Rad2Deg));
+                Bodies.Add(body);
             }
         }
 
@@ -251,6 +256,7 @@ namespace Starfall.World
         {
             Ready = false;
             if (root) Destroy(root.gameObject);
+            PlanetTerrain.Clear(); Starfall.Explore.SurfaceQuery.Height = PlanetTerrain.Height;
             Bodies.Clear(); atmospheres.Clear(); billboards.Clear(); rockBatches.Clear();
         }
 
