@@ -81,6 +81,16 @@ namespace Starfall.Gameplay.Quests
                         list.Add(new Tension { Kind = TensionKind.Rivalry, Party = Faction.Irmandade, Opponent = Faction.Irmandade, LocationId = hideout, Subject = parts[0], ForPlayer = f.Subject, Weight = 3f * fresh, SourceFactId = f.Id });
                         break;
                     }
+                    case Law.LawFacts.BountyPosted:
+                    {
+                        if (ClaimedAfter(facts, f.Subject, f.At)) break;
+                        var parts = (f.Data ?? "").Split('|');
+                        if (parts.Length < 3 || !System.Enum.TryParse(parts[0], out Faction poster)) break;
+                        string where = ctx.Find(parts[2]) != null ? parts[2] : Pick(ctx, f.Subject);
+                        float amount = float.TryParse(parts[1], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var a) ? a : 5000;
+                        list.Add(new Tension { Kind = TensionKind.Bounty, Party = poster, Opponent = Faction.Irmandade, LocationId = where, Subject = f.Subject, Weight = 1.5f + amount / 40000f, Value = (int)amount, SourceFactId = f.Id });
+                        break;
+                    }
                     case Galaxy.SimFacts.MonsterAttack:
                         list.Add(new Tension { Kind = TensionKind.MonsterThreat, Party = Faction.Livre, Opponent = Faction.Livre, LocationId = f.Subject, Weight = 2.2f * fresh, SourceFactId = f.Id });
                         break;
@@ -149,6 +159,12 @@ namespace Starfall.Gameplay.Quests
                     : new[] { TensionKind.Oppression, TensionKind.Prisoner, TensionKind.Shortage, TensionKind.MonsterThreat }
             };
             return r.Pick(pool);
+        }
+
+        static bool ClaimedAfter(FactStore facts, string target, double at)
+        {
+            foreach (var c in facts.OfKind(Law.LawFacts.BountyClaimed)) if (c.Subject == target && c.At >= at) return true;
+            return false;
         }
 
         static bool TryFaction(string data, out Faction f)
