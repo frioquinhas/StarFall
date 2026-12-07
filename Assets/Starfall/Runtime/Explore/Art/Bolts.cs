@@ -13,7 +13,7 @@ namespace Starfall.Explore
         sealed class Bolt
         {
             public Transform Frame; public Body Body; public Vector3 Pos, Vel; public float Life, Len, Width; public Color Col; public ulong Shooter; public bool Mine;
-            public Transform Core, Sheath; public Light Light; public float Splash;
+            public Transform Core, Sheath; public Light Light; public float Splash, Grav; public bool Orb;
         }
         sealed class Spark { public Transform T; public Transform Frame; public Vector3 Pos, Vel; public float Life, Max, Size; }
 
@@ -60,6 +60,23 @@ namespace Starfall.Explore
             Sfx.Shot(spec, origin);
         }
 
+        static readonly Color GrenadeColor = new Color(.55f, .9f, 1f);
+
+        /// <summary>An ether grenade arcing under the planet's gravity; same rules as the server's, so it bursts where the damage lands.</summary>
+        public static void Lob(Vector3 origin, Vector3 vel)
+        {
+            var U = Universe.Instance; Body body = null;
+            if (U != null && U.Ready) { body = U.Nearest(origin, out float surf); if (body == null || body.IsStar || surf > 3000) body = null; }
+            var b = new Bolt { Body = body, Frame = body?.T, Life = ExploreServer.GrenadeFuse, Len = .3f, Width = .7f, Col = GrenadeColor, Splash = ExploreServer.GrenadeSplash, Grav = body != null ? body.SurfaceG : 0, Orb = true };
+            b.Pos = b.Frame ? b.Frame.InverseTransformPoint(origin) : origin;
+            b.Vel = b.Frame ? b.Frame.InverseTransformDirection(vel) : vel;
+            b.Core = Quad(Color.Lerp(GrenadeColor, Color.white, .6f) * 3f, 1);
+            b.Sheath = Quad(GrenadeColor * 1.6f, 1);
+            if (lights < 6) { b.Light = ExploreArt.PointLight(b.Core, Vector3.zero, GrenadeColor, 90, 6); lights++; }
+            bolts.Add(b);
+            Sfx.Play(Sfx.Clip.Click, origin, .6f, .6f);
+        }
+
         static void Burst(Vector3 at, Vector3 normal, Color c, int n, float size, float speed, Transform frame)
         {
             for (int i = 0; i < n; i++)
@@ -81,13 +98,16 @@ namespace Starfall.Explore
             {
                 var b = bolts[i];
                 var from = b.Frame ? b.Frame.TransformPoint(b.Pos) : b.Pos;
+                if (b.Grav > 0 && b.Frame) b.Vel -= b.Pos.normalized * b.Grav * dt;
                 b.Pos += b.Vel * dt; b.Life -= dt;
                 var to = b.Frame ? b.Frame.TransformPoint(b.Pos) : b.Pos;
-                bool hit = false; var at = to; var nrm = -(to - from).normalized;
+                bool hit = b.Orb && b.Life <= 0;   // grenades burst when the fuse runs out
+                var at = to; var nrm = b.Orb && b.Frame ? b.Frame.TransformDirection(b.Pos.normalized) : -(to - from).normalized;
                 if (b.Body != null)
                 {
                     var lt = b.Body.T.InverseTransformPoint(to);
-                    if (lt.magnitude < SurfaceQuery.At(b.Body, lt)) { hit = true; nrm = b.Body.T.TransformDirection(lt.normalized); at = b.Body.T.TransformPoint(SurfaceQuery.Ground(b.Body, lt)); }
+                    if (hit) { }
+                    else if (lt.magnitude < SurfaceQuery.At(b.Body, lt)) { hit = true; nrm = b.Body.T.TransformDirection(lt.normalized); at = b.Body.T.TransformPoint(SurfaceQuery.Ground(b.Body, lt)); }
                     else if (ExploreCollision.Raycast(b.Body, from, to, out var hp)) { hit = true; at = hp; }
                 }
                 if (!hit && W != null && W.VisualHit(from, to, out var vh)) { hit = true; at = vh; }
@@ -97,10 +117,20 @@ namespace Starfall.Explore
                     {
                         Burst(at, nrm, b.Col, b.Splash > 0 ? 22 : 9, b.Splash > 0 ? .9f : .3f, b.Splash > 0 ? 9f : 5f, b.Frame);
                         if (b.Splash > 0) Burst(at, nrm, new Color(1f, .6f, .25f), 10, 2.2f, 3f, b.Frame);
+                        if (b.Orb) { Burst(at, nrm, Color.white, 14, 3.2f, 2f, b.Frame); Burst(at, nrm, b.Col, 30, .5f, 14f, b.Frame); Flash(at, b.Col); }
                         Sfx.Impact(at, b.Splash > 0);
                     }
                     if (b.Light) { Object.Destroy(b.Light.gameObject); lights--; }
                     Release(b.Core); Release(b.Sheath); bolts.RemoveAt(i); continue;
+                }
+                if (b.Orb)
+                {
+                    // a pulsing glass orb: two camera-facing glows, the fuse quickens the pulse
+                    float pulse = 1f + .35f * Mathf.Sin(Time.time * Mathf.Lerp(30f, 8f, b.Life / ExploreServer.GrenadeFuse));
+                    var look = Quaternion.LookRotation(to - cam.transform.position);
+                    b.Core.SetPositionAndRotation(to, look); b.Core.localScale = Vector3.one * .28f * pulse;
+                    b.Sheath.SetPositionAndRotation(to, look); b.Sheath.localScale = Vector3.one * .9f * pulse;
+                    continue;
                 }
                 // a streak from the head back along the velocity, turned to face the camera
                 var dir = (to - from).normalized; if (dir.sqrMagnitude < .5f) dir = (b.Frame ? b.Frame.TransformDirection(b.Vel) : b.Vel).normalized;
@@ -120,6 +150,20 @@ namespace Starfall.Explore
                 s.T.SetPositionAndRotation(w, Quaternion.LookRotation(w - cam.transform.position));
                 s.T.localScale = Vector3.one * s.Size * (s.Life / s.Max);
             }
+        }
+
+        /// <summary>A short bright light where a grenade bursts.</summary>
+        static void Flash(Vector3 at, Color c)
+        {
+            var l = ExploreArt.PointLight(Root, Root.InverseTransformPoint(at), c, 900, 16);
+            l.gameObject.AddComponent<FadeLight>();
+        }
+
+        sealed class FadeLight : MonoBehaviour
+        {
+            Light l; float t0, i0;
+            void Start() { l = GetComponent<Light>(); t0 = Time.time; i0 = l ? l.intensity : 0; }
+            void Update() { float k = 1 - (Time.time - t0) / .45f; if (k <= 0 || !l) { Destroy(gameObject); return; } l.intensity = i0 * k * k; }
         }
 
         /// <summary>Bolts and sparks flying in open space keep world positions: move them with the origin.</summary>

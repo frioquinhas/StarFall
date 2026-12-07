@@ -183,7 +183,8 @@ namespace Starfall.Explore
                 float h = me.Heat / 100f; heatFill.rectTransform.sizeDelta = new Vector2(400 * h, 10);
                 heatFill.color = me.Overheated ? new Color(1f, .35f, .15f) : Color.Lerp(UiKit.Teal, new Color(1f, .6f, .2f), h);
             }
-            purse.text = $"{me.Inv.Credits:N0} dobrões · {me.Inv.Weight:0}/{me.Inv.MaxWeight:0} kg · Tab porão · Q curar";
+            int nades = me.Inv.Count(ItemDb.GranadaEter);
+            purse.text = $"{me.Inv.Credits:N0} dobrões · {me.Inv.Weight:0}/{me.Inv.MaxWeight:0} kg · Tab porão · Q curar" + (nades > 0 ? $" · T granada ×{nades}" : "");
 
             bool aiming = ExplorerNet.LocalAiming;
             cross.enabled = armed && !inv.activeSelf; cross.fontSize = aiming ? 30 : 40; cross.color = aiming ? Color.white : new Color(1, 1, 1, .6f);

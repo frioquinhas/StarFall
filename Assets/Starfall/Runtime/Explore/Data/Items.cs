@@ -47,7 +47,7 @@ namespace Starfall.Explore
         public const ushort Equipamento = 300;
         public const ushort CoroaCorsario = 26, GarrafaMapa = 27, MoedaVaharim = 28, DenteColosso = 29, CaliceSrata = 30, CaixaMusica = 31, PenaFenix = 32;
         public const ushort Cogumelo = 11, SalNebular = 12, Bronze = 13;
-        public const ushort Rum = 44;
+        public const ushort Rum = 44, GranadaEter = 45;
 
         static readonly Dictionary<ushort, ItemDef> defs = new();
         public static IEnumerable<ItemDef> All => defs.Values;
@@ -91,6 +91,7 @@ namespace Starfall.Explore
             Add(CaixaMusica, "Caixa de música estelar", ItemKind.Valioso, Rarity.Raro, 520, .7f, 5, 0xd9a85b, "Toca uma canção que nenhum vivo conhece.");
             Add(PenaFenix, "Pena de fénix solar", ItemKind.Valioso, Rarity.Lendario, 4200, .05f, 3, 0xff8a2a, "Ainda quente. Diz-se que só cai de aves que voam junto às estrelas.");
             Add(Rum, "Garrafa de rum", ItemKind.Consumivel, Rarity.Comum, 25, .6f, 10, 0x8a4a1f, "Cura 20. Um pirata sem rum é só um marinheiro.", 20);
+            Add(GranadaEter, "Granada de éter", ItemKind.Consumivel, Rarity.Invulgar, 90, .5f, 8, 0x9be7ff, "Esfera de vidro com éter instável. T para lançar: rebenta ao tocar ou ao fim de três segundos.");
             Add(Equipamento, "Equipamento", ItemKind.Equipamento, Rarity.Comum, 0, 1.5f, 1, 0xaa8866, "Roupa e amuletos.");
             Add(Blaster, "Blaster", ItemKind.Blaster, Rarity.Comum, 0, 2f, 1, 0xd8a648, "Arma de energia.");
             Add(Reliquia, "Relíquia", ItemKind.Reliquia, Rarity.Raro, 0, .8f, 1, 0x9cf0e0, "Objeto de uma civilização desaparecida.");

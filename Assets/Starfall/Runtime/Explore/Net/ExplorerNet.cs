@@ -74,6 +74,7 @@ namespace Starfall.Explore
                 Inv.Add(new ItemStack(ItemDb.KitMedico, 2));
                 Inv.Add(new ItemStack(ItemDb.Racao, 4));
                 Inv.Add(new ItemStack(ItemDb.CelulaFrio, 2));
+                Inv.Add(new ItemStack(ItemDb.GranadaEter, 2));
                 Inv.Credits = 250; Inv.Equipped = 0;
             }
             saveKey = key;
@@ -117,6 +118,7 @@ namespace Starfall.Explore
                     return;
                 }
                 case ItemKind.Consumivel:
+                    if (st.Id == ItemDb.GranadaEter) { Hud.Toast("Fecha o inventário e carrega em T para lançar a granada."); return; }
                     if (st.Id == ItemDb.CelulaFrio) { Heat = 0; Overheated = false; Hud.Toast("Blaster arrefecido."); Sfx.Play(Sfx.Clip.Vent, transform.position, .7f); }
                     else
                     {
@@ -169,6 +171,7 @@ namespace Starfall.Explore
                 if (GameInput.Down(KeyCode.Tab)) ExploreHud.ToggleInventory(true);
                 if (GameInput.Down(KeyCode.G) && Inv.Equipped >= 0) { drawn = !drawn; OnInvChanged(); Hud.Toast(drawn ? "Blaster em punho." : "Blaster no coldre."); }
                 if (GameInput.Down(KeyCode.Q)) QuickHeal();
+                if (GameInput.Down(KeyCode.T) && hands) ThrowGrenade();
                 if (GameInput.Down(KeyCode.R) && spec != null && Heat > 10 && !Overheated) { Overheated = true; Sfx.Play(Sfx.Clip.Vent, transform.position, .7f); Hud.Toast("A ventilar o blaster…"); }
                 if (GameInput.Down(KeyCode.V) && pirate.OnPort) SellAtPort();
                 for (int k = 0; k < 9; k++) if (GameInput.Down(KeyCode.Alpha1 + k)) QuickSlot(k);
@@ -208,6 +211,24 @@ namespace Starfall.Explore
             if (best < 0) for (int i = 0; i < Inv.Slots.Length; i++) if (Inv.Slots[i].Id == ItemDb.Racao || Inv.Slots[i].Id == ItemDb.Tonico) { best = i; break; }
             if (best < 0) { Hud.Toast("Não tens kits médicos nem rações."); return; }
             Use(best);
+        }
+
+        float nextThrow;
+        void ThrowGrenade()
+        {
+            if (Time.time < nextThrow) return;
+            if (!Inv.TakeId(ItemDb.GranadaEter, 1)) { Hud.Toast("Não tens granadas de éter."); return; }
+            nextThrow = Time.time + .8f;
+            var cam = Camera.main;
+            var fwd = cam ? cam.transform.forward : transform.forward;
+            var up = transform.up;
+            var origin = transform.position + up * 1.6f + transform.forward * .4f;
+            var vel = (fwd + up * .25f).normalized * ExploreServer.GrenadeSpeed;
+            Bolts.Lob(origin, vel);
+            FloatingOrigin.Encode(origin, out var sec, out var off);
+            ThrowRpc(sec, off, vel);
+            int left = Inv.Count(ItemDb.GranadaEter);
+            Hud.Toast(left > 0 ? $"Granada lançada! ({left} restantes)" : "Granada lançada! Era a última.");
         }
 
         void QuickSlot(int k)
@@ -308,6 +329,20 @@ namespace Starfall.Explore
             if (IsOwner) return;   // the shooter already drew it
             Bolts.Shoot(FloatingOrigin.Decode(sector, offset), dir, BlasterGen.Make(weapon), shotSeed, false);
             view?.Recoil();
+        }
+
+        [Rpc(SendTo.Server)]
+        void ThrowRpc(Vector3Int sector, Vector3 offset, Vector3 vel, RpcParams rpc = default)
+        {
+            ExploreWorld.Server?.Throw(rpc.Receive.SenderClientId, FloatingOrigin.Decode(sector, offset), vel);
+            ThrowFxRpc(sector, offset, vel);
+        }
+
+        [Rpc(SendTo.ClientsAndHost)]
+        void ThrowFxRpc(Vector3Int sector, Vector3 offset, Vector3 vel)
+        {
+            if (IsOwner) return;
+            Bolts.Lob(FloatingOrigin.Decode(sector, offset), vel);
         }
 
         [Rpc(SendTo.ClientsAndHost)]

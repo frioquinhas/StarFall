@@ -50,6 +50,7 @@ namespace Starfall.Explore
                     Add(ResourceFor(planet, r), r.Int(1, 4));
                     if (r.Chance(.45f)) Add(r.Pick(new[] { ItemDb.Astrolabio, ItemDb.Idolo, ItemDb.MapaRasgado }), 1);
                     if (r.Chance(.4f)) Add(ItemDb.KitMedico, 1);
+                    if (r.Chance(.25f)) Add(ItemDb.GranadaEter, r.Int(1, 2));
                     if (r.Chance(.18f + luck * .2f)) Blaster(r, luck);
                     if (r.Chance(.12f + luck * .15f)) Gear(r, luck);
                     if (r.Chance(.25f)) Add(r.Pick(new[] { ItemDb.Rum, ItemDb.GarrafaMapa, ItemDb.CaliceSrata, ItemDb.Bronze }), 1);
@@ -110,6 +111,7 @@ namespace Starfall.Explore
                 if (r.Chance(.35f) || s.Index == CreatureGen.RaiderIndex + 1) list.Add(new ItemStack(ItemDb.Blaster, 1, s.Weapon ^ ((uint)id & 0xFFFF00u)));   // their own gun, a little worn
                 if (r.Chance(.3f)) list.Add(new ItemStack(ItemDb.KitMedico, 1));
                 if (r.Chance(.4f)) list.Add(new ItemStack(ItemDb.CelulaFrio, r.Int(1, 2)));
+                if (r.Chance(.3f)) list.Add(new ItemStack(ItemDb.GranadaEter, r.Int(1, 2)));
                 if (r.Chance(.15f)) list.Add(new ItemStack(ItemDb.MapaRasgado, 1));
                 return list;
             }
