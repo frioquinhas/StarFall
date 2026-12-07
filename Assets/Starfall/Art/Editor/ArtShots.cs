@@ -153,20 +153,30 @@ namespace Starfall.EditorTools
 
             var key = new GameObject("key") { hideFlags = HideFlags.DontSave }; key.transform.SetParent(root.transform, false); temp.Add(key);
             var kl = key.AddComponent<Light>(); kl.type = LightType.Directional;
-            var kd = key.AddComponent<HDAdditionalLightData>();
+            if (!key.GetComponent<HDAdditionalLightData>()) key.AddComponent<HDAdditionalLightData>();
             kl.color = preset == "cool" ? new Color(.75f, .82f, 1f) : new Color(1f, .82f, .6f);
             kl.intensity = preset == "night" ? 400 : 6000; kl.shadows = LightShadows.Soft;
             key.transform.rotation = Quaternion.Euler(35, -140, 0);
             var rim = new GameObject("rim") { hideFlags = HideFlags.DontSave }; rim.transform.SetParent(root.transform, false); temp.Add(rim);
-            var rl = rim.AddComponent<Light>(); rl.type = LightType.Directional; rim.AddComponent<HDAdditionalLightData>();
+            var rl = rim.AddComponent<Light>(); rl.type = LightType.Directional;
+            if (!rim.GetComponent<HDAdditionalLightData>()) rim.AddComponent<HDAdditionalLightData>();
             rl.color = new Color(.6f, .45f, 1f); rl.intensity = preset == "night" ? 200 : 2500; rl.shadows = LightShadows.None;
             rim.transform.rotation = Quaternion.Euler(20, 40, 0);
+            // fill from the camera side (stands in for sky ambient, which edit-mode renders may not get)
+            var fill = new GameObject("fill") { hideFlags = HideFlags.DontSave }; fill.transform.SetParent(root.transform, false); temp.Add(fill);
+            var fl = fill.AddComponent<Light>(); fl.type = LightType.Directional;
+            if (!fill.GetComponent<HDAdditionalLightData>()) fill.AddComponent<HDAdditionalLightData>();
+            fl.color = new Color(.55f, .5f, .7f); fl.intensity = preset == "night" ? 120 : 1800; fl.shadows = LightShadows.None;
+            fill.transform.rotation = Quaternion.Euler(pitch * .5f + 10, yaw + 25, 0);
 
             var b = new Bounds(subject.transform.position, Vector3.zero);
             foreach (var r in subject.GetComponentsInChildren<Renderer>()) b.Encapsulate(r.bounds);
             var target = new Vector3(b.center.x, (targetH != 0 ? subject.transform.position.y + targetH : b.center.y), b.center.z);
             var camGo = new GameObject("cam") { hideFlags = HideFlags.DontSave }; camGo.transform.SetParent(root.transform, false); temp.Add(camGo);
-            var cam = camGo.AddComponent<Camera>(); camGo.AddComponent<HDAdditionalCameraData>();
+            var cam = camGo.AddComponent<Camera>();
+            var hdc = camGo.GetComponent<HDAdditionalCameraData>(); if (!hdc) hdc = camGo.AddComponent<HDAdditionalCameraData>();
+            hdc.clearColorMode = HDAdditionalCameraData.ClearColorMode.Color;
+            hdc.backgroundColorHDR = new Color(.16f, .09f, .2f);
             cam.fieldOfView = fov; cam.nearClipPlane = .05f; cam.farClipPlane = 5000;
             var rot = Quaternion.Euler(pitch, yaw, 0);
             camGo.transform.position = target - rot * Vector3.forward * dist;
