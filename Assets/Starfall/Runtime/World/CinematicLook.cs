@@ -162,7 +162,7 @@ namespace Starfall.World
                     }
                 }
             }
-            if (indirect != null) indirect.indirectDiffuseLightingMultiplier.value = Mathf.Lerp(1.6f, 1f, dayAir);
+            if (indirect != null) indirect.indirectDiffuseLightingMultiplier.value = Mathf.Lerp(1.6f, 1.5f, dayAir);
             // Pedro (2026-12-07): ships are lit only by their own lamps and the nearest star; no camera light,
             // no fake space fill. Only a planet's sky still lights things from above inside its air.
             if (camFill) { camFill.intensity = 0; camFill.enabled = false; }
@@ -178,7 +178,7 @@ namespace Starfall.World
                     var dayTint = Color.Lerp(tint, new Color(.92f, .94f, .78f), .7f);   // warm green-gold sky light, not cold blue
                     var nightTint = new Color(.38f, .45f, .95f);
                     fill.color = Color.Lerp(fillColor, Color.Lerp(nightTint, dayTint, day), air);
-                    fill.intensity = Mathf.Lerp(fillIntensity, Mathf.Lerp(.9f, 1.6f, day), air);
+                    fill.intensity = Mathf.Lerp(fillIntensity, Mathf.Lerp(1.4f, 2.8f, day), air);   // ~1.75x: shade sides of trunks, rocks and the pirate were near black
                 }
                 else { fill.color = fillColor; fill.intensity = fillIntensity; }
                 fill.enabled = fill.intensity > .001f;
