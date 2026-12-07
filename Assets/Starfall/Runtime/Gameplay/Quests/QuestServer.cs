@@ -27,6 +27,10 @@ namespace Starfall.Gameplay.Quests
         public QuestBook Book { get; private set; }
         public StoryCampaign Story { get; private set; }
         public GalaxySim Sim { get; private set; }
+        public SideStories Side { get; private set; }
+        public const int MaxActiveSide = 2;
+        readonly HashSet<string> teased = new();   // "player|chain" rumours already told
+        double lastSideCheck;
         public readonly Dictionary<string, int> Wallet = new();
 
         // location id -> planet index that physically hosts it (ports, stations and nebulae are anchored to a world)
@@ -57,6 +61,7 @@ namespace Starfall.Gameplay.Quests
             Generator = new QuestGenerator(Context, Facts);
             Book = new QuestBook(gs.Reputation, Facts);
             Story = new StoryCampaign(Context);
+            Side = new SideStories(Context);
             Sim = new GalaxySim(Context, Facts);
             Sim.Event += OnGalaxyEvent;
 
@@ -111,6 +116,8 @@ namespace Starfall.Gameplay.Quests
 
             int epoch = (int)(now / ReputationBook.SecondsPerGameDay);
             Sim.AdvanceTo(now);
+            bool sideCheck = now - lastSideCheck > 30;
+            if (sideCheck) lastSideCheck = now;
             Book.ExpireOffers(now);
             foreach (var pirate in PirateNet.All)
             {
@@ -118,6 +125,7 @@ namespace Starfall.Gameplay.Quests
                 string player = GameplayServer.PlayerId(pirate.OwnerClientId);
                 if (welcomed.Add(player)) Welcome(player, now, epoch);
                 TrackArrival(player, pirate.transform.position, now);
+                if (sideCheck) OfferSideStories(player);
                 TrackEscape(player, pirate, now);
             }
         }
@@ -160,7 +168,28 @@ namespace Starfall.Gameplay.Quests
             Book.Notify(GameplayServer.PlayerId(clientId), kind, targetId, locationId, amount, NetworkManager.Singleton.ServerTime.Time);
         }
 
+        public SideContext SideContextFor(string player)
+        {
+            var st = GameplayServer.Instance.Reputation.All(player);
+            float fame = 0; foreach (var kv in st) fame = Mathf.Max(fame, kv.Value.Fame);
+            return new SideContext { Fame = fame, Standing = st };
+        }
+
         // ---------- internals ----------
+
+        // side stories unlock as the player grows; until a quest board exists, the next one starts by itself
+        void OfferSideStories(string player)
+        {
+            var j = Book.Journal(player);
+            int activeSide = j.Active.FindAll(q => q.Id.StartsWith("side:")).Count;
+            foreach (var q in Side.Available(j, SideContextFor(player)))
+            {
+                var chain = Side.ChainOf(q.Id);
+                if (chain != null && teased.Add(player + "|" + chain.Id)) GameplayServer.Notify(player, "Rumor: " + chain.Teaser);
+                if (activeSide >= MaxActiveSide) continue;
+                if (Book.Accept(player, q)) { activeSide++; GameplayServer.Notify(player, $"Nova história: {q.Title}"); }
+            }
+        }
 
         void Welcome(string player, double now, int epoch)
         {
@@ -215,6 +244,7 @@ namespace Starfall.Gameplay.Quests
             // the story moves on by itself
             foreach (var next in Story.Available(Book.Journal(player)))
                 if (Book.Accept(player, next)) GameplayServer.Notify(player, $"Nova missão: {next.Title}");
+            OfferSideStories(player);
         }
 
         void OnRewarded(string player, Quest q, Effect e)
@@ -224,7 +254,14 @@ namespace Starfall.Gameplay.Quests
                 Wallet.TryGetValue(player, out var cash);
                 Wallet[player] = cash + (int)e.Amount;
             }
-            // items and ship rewards are handed to the loot and ship systems once they exist
+            if (e.Kind == EffectKind.ShipReward && e.Value != null)
+            {
+                var parts = e.Value.Split('|');
+                var cls = parts.Length > 0 && System.Enum.TryParse(parts[0], out ShipClass c) ? c : ShipClass.Corveta;
+                var spec = new ShipSpec { Class = (byte)cls, Faction = (byte)Faction.Irmandade, Paint = (int)Rng.Hash(e.Key ?? "ship"), Name = new Unity.Collections.FixedString32Bytes(parts.Length > 1 ? parts[1] : "Prémio") };
+                Rivals.RivalServer.GiveShip(player, spec);
+            }
+            // items are handed to the loot system once it exists
             Debug.Log($"[Starfall.Quests] {player} rewarded {e.Kind} {e.Key} {e.Amount} for {q.Id}");
         }
 
