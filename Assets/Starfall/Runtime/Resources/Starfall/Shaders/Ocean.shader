@@ -108,26 +108,26 @@ Shader "Starfall/Ocean"
         #endif
         {
             PositionInputs pin = GetPositionInput(i.positionCS.xy, _ScreenSize.zw, depth, UNITY_MATRIX_I_VP, UNITY_MATRIX_V);
-            under = max(0.0, (length(pin.positionWS) - dist) * max(ndv, 0.05));
+            under = max(0.0, (length(pin.positionWS) - dist) * max(dot(v, up), 0.05));   // vertical depth
         }
-        float shore = 0.0;   // the sea floor coincides with the surface (flat painted sea), so depth can't find the shore yet
+        float shore = 1.0 - saturate(under / 4.0);           // shallows: the last few metres of water toward the beach
         float spec = pow(saturate(dot(r, sun)), 600.0) * 60.0 + pow(saturate(dot(r, sun)), 40.0) * 0.6;
         float3 sunLight = _SunCol.rgb * saturate(dot(up, sun));
 
         float3 body = _Deep.rgb * (sunLight * 0.45 + _Sky.rgb * 0.6);
-        body = lerp(body, _Shallow.rgb * (sunLight * 0.35 + _Sky.rgb * 0.4), shore * 0.7);   // turquoise shallows
+        body = lerp(body, _Shallow.rgb * (sunLight * 0.35 + _Sky.rgb * 0.4), shore * 0.8);   // turquoise shallows
         float through = saturate(i.crest * 1.2 + 0.2) * pow(saturate(dot(-v, sun) * 0.5 + 0.5), 2.0);
         body += _Shallow.rgb * through * sunLight * 0.12;                        // light through the wave tops
 
         float foamNoise = sin(dot(g, float3(37.0, 41.0, 43.0)) + _Time.y * 0.7);   // from the wave field itself, so it never jumps
         float foam = saturate((i.crest - (0.55 - _Rough * 0.25)) * 3.0) * saturate(foamNoise * 0.5 + 0.7);
         float3 col = lerp(body, sky * day + 0.02, fres) + _SunCol.rgb * spec * day;
-        float shoreFoam = 0.0;
+        float shoreFoam = (1.0 - smoothstep(0.08, 0.45, under)) * saturate(foamNoise * 0.4 + 0.8);   // surf line where the sea floor meets the surface
         foam = max(foam, shoreFoam);
         col = lerp(col, (sunLight * 0.3 + _Sky.rgb * 0.5) * 0.9, foam * 0.85);
 
         float edge = 1.0 - smoothstep(_Fade * 0.7, _Fade, i.patchR);          // melt into the painted sea far away
-        float a = lerp(0.9, 1.0, fres) * edge * lerp(1.0, 0.75, shore * (1.0 - foam));
+        float a = lerp(0.9, 1.0, fres) * edge * lerp(1.0, 0.55, shore * (1.0 - foam));   // see the sand through shallow water
         return float4(col, a);
     }
     ENDHLSL
@@ -142,7 +142,6 @@ Shader "Starfall/Ocean"
             Blend SrcAlpha OneMinusSrcAlpha
             ZWrite Off
             Cull Off
-            Offset -2, -2   // sits exactly on the flat painted sea of the terrain
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
