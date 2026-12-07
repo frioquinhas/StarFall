@@ -56,7 +56,7 @@ Shader "Starfall/Atmosphere"
     float4 Frag(Varyings i) : SV_Target
     {
         // work in units of the atmosphere's thickness, so numbers stay small on 50 km worlds
-        float Ra = i.shellR, Rp = Ra / 1.07, Hs = Ra - Rp;
+        float Ra = i.shellR, Rp = Ra / 1.15, Hs = Ra - Rp;   // shell = 1.15 R (Universe): room for a wide soft halo
         float ra = Ra / Hs, rp = Rp / Hs;
         float3 o = -i.centreRWS / Hs;                 // camera (origin in RWS) relative to the planet centre
         float3 d = normalize(i.positionRWS);
@@ -80,7 +80,7 @@ Shader "Starfall/Atmosphere"
         if (t1 <= t0) discard;
 
         float3 sun = normalize(_SunDir.xyz);
-        float3 beta = _Color.rgb / max(max(_Color.r, _Color.g), max(_Color.b, 0.05)) + 0.05;   // what the air scatters most
+        float3 beta = pow(saturate(_Color.rgb / max(max(_Color.r, _Color.g), max(_Color.b, 0.05))), 1.6) + 0.03;   // what the air scatters most (saturated)
         const int N = 16;
         float ds = (t1 - t0) / N;
         float3 odView = 0, sum = 0;
@@ -90,19 +90,19 @@ Shader "Starfall/Atmosphere"
             float3 p = o + d * t;
             float r = length(p);
             float h = saturate(r - rp);                                   // 0 at the ground, 1 at the top of the air
-            float rho = exp(-h * 4.0) * (1.0 - smoothstep(0.85, 1.0, h));
+            float rho = exp(-h * 5.0) * (1.0 - smoothstep(0.7, 1.0, h));   // long soft tail: the halo fades far above the ground
             odView += beta * rho * ds;
             float mu = dot(p / r, sun);
             float muH = -sqrt(saturate(1.0 - (rp * rp) / (r * r)));      // below this the planet hides the sun
             float lit = saturate((mu - muH) * 8.0);
-            float odSun = 0.25 * exp(-h * 4.0) / (max(mu, 0.0) + 0.1);    // slant path to the sun through the air above
+            float odSun = 0.45 * exp(-h * 5.0) / (max(mu, 0.0) + 0.08);   // slant path to the sun: long ones turn gold/orange at the terminator
             float3 tsun = exp(-beta * odSun);                             // long paths lose blue: orange sunsets
             sum += rho * tsun * exp(-odView) * lit * ds;
         }
         float cosT = dot(d, sun);
         float rayleigh = 0.75 * (1.0 + cosT * cosT);
         float g = 0.8, mie = 0.05 * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosT, 1e-3), 1.5);
-        float3 col = (beta * rayleigh + float3(1.0, 0.9, 0.75) * mie) * sum * (1.6 * _Intensity);
+        float3 col = (beta * rayleigh + float3(1.0, 0.9, 0.75) * mie) * sum * (2.2 * _Intensity);
         float3 trans = exp(-odView);
         float alpha = dot(trans, float3(0.3333, 0.3333, 0.3334));
         if (!sky) { col *= 0.45; alpha = lerp(1.0, alpha, 0.45); }   // moderate haze on ground: the look pass adds its own

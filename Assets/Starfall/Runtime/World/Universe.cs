@@ -140,7 +140,7 @@ namespace Starfall.World
             {
                 var a = new GameObject("Atmosfera").transform; a.SetParent(g, false);
                 var am = Mats.Atmosphere(T.Atmo, 1.8f);
-                if (am != null) { Renderable(a, MeshGen.Sphere(R * 1.07f, 96, 64), am); atmospheres.Add((am, g)); }
+                if (am != null) { Renderable(a, MeshGen.Sphere(R * 1.15f, 96, 64), am);   // Atmosphere.shader assumes shell = 1.15 R atmospheres.Add((am, g)); }
                 else
                 {
                     Renderable(a, MeshGen.Quad(1), Mats.Glow(T.Atmo * 1.2f, TextureGen.Radial(new Color(1, 1, 1, 0), new Color(1, 1, 1, .6f), .9f)));
