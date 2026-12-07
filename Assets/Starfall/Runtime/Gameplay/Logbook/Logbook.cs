@@ -121,7 +121,9 @@ namespace Starfall.Gameplay.Screens
                     if (int.TryParse(a[1], out int credits))
                     {
                         string p = GameplayServer.PlayerId(sender);
-                        qs.Wallet[p] = credits; synced[p] = credits;
+                        // keep server-side changes not yet pushed to the client (a reward this very second)
+                        qs.Wallet.TryGetValue(p, out int w); synced.TryGetValue(p, out int known);
+                        qs.Wallet[p] = credits + (w - known); synced[p] = credits;
                     }
                     return;   // no view needed
                 case "accept" when a.Length > 1: qs.Accept(sender, a[1]); break;
