@@ -78,7 +78,8 @@ namespace Starfall.Gameplay.Quests
                 int planet = b != null && b.Planet != null && surf < b.Radius * (QuestServer.ArrivalFactor - 1f) ? b.Planet.Index : -1;
                 if (planet < 0) { near.Remove(player); continue; }
                 if (!near.TryGetValue(player, out var n) || n.planet != planet) { near[player] = (planet, now, now); continue; }
-                if (now - n.lastTick < LingerSeconds) continue;
+                float linger = LingerSeconds / (Progression.CaptainServer.Instance ? Progression.CaptainRules.ScanSpeed(Progression.CaptainServer.Instance.Of(player)) : 1f);
+                if (now - n.lastTick < linger) continue;
                 near[player] = (planet, n.since, now);
                 Progress(player, ObjectiveKind.Scan, planet, now);
                 Progress(player, ObjectiveKind.Defend, planet, now);

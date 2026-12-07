@@ -24,11 +24,11 @@ namespace Starfall.Gameplay.Encounters
 
         public List<Legend> Legends { get; private set; }
         /// <summary>Raised when an encounter starts (player id, quest) so AI/VFX can stage it.</summary>
-        public static event System.Action<string, Quest, EncounterKind> Started;
+        public static event System.Action<string, Quest, SpaceEventKind> Started;
 
         readonly Dictionary<string, Quest> pending = new();      // player -> current encounter
         readonly Dictionary<string, double> quietUntil = new();
-        readonly Dictionary<string, EncounterKind> kinds = new();
+        readonly Dictionary<string, SpaceEventKind> kinds = new();
         int serial;
         double lastCheck;
         bool hooked;
@@ -115,12 +115,12 @@ namespace Starfall.Gameplay.Encounters
                 var r = Rng.Stream(qs.Context.UniverseSeed, $"legend-wake:{player}:{lg.Id}:{(long)(now / 600)}");
                 if (!r.Chance(LegendChance)) continue;
                 var ec = new EncounterContext { PlayerId = player, Fame = fame, NearLocationId = lg.LocationId, Lawman = Faction.Coroa };
-                Begin(player, EncounterForge.Build(qs.Context, EncounterKind.Legend, ec, ++serial, now, lg), EncounterKind.Legend);
+                Begin(player, EncounterForge.Build(qs.Context, SpaceEventKind.Legend, ec, ++serial, now, lg), SpaceEventKind.Legend);
                 return;
             }
         }
 
-        void Begin(string player, Quest q, EncounterKind kind)
+        void Begin(string player, Quest q, SpaceEventKind kind)
         {
             var qs = QuestServer.Instance;
             if (!qs.Book.Accept(player, q)) return;
@@ -133,7 +133,7 @@ namespace Starfall.Gameplay.Encounters
         void OnFinished(string player, Quest q, Outcome o)
         {
             if (!pending.TryGetValue(player, out var e) || e.Id != q.Id) return;
-            if (kinds.TryGetValue(player, out var k) && k == EncounterKind.Patrol && (o.Id == "bribe" || o.Id == "surrender"))
+            if (kinds.TryGetValue(player, out var k) && k == SpaceEventKind.Patrol && (o.Id == "bribe" || o.Id == "surrender"))
             {
                 var rep = GameplayServer.Instance.Reputation;
                 float cur = rep.Get(player, q.Tension.Opponent).Wanted;
@@ -161,6 +161,8 @@ namespace Starfall.Gameplay.Encounters
             var qs = QuestServer.Instance;
             int cost = 0;
             foreach (var e in o.Effects) if (e.Kind == EffectKind.Money && e.Amount < 0) cost += (int)-e.Amount;
+            if (cost > 0 && Progression.CaptainServer.Instance)   // Silver tongue: cheaper bribes and purchases
+                cost = (int)(cost * (1f - Progression.CaptainRules.BribeDiscount(Progression.CaptainServer.Instance.Of(player))));
             qs.Wallet.TryGetValue(player, out int cash);
             if (cost > cash) { GameplayServer.Notify(player, $"Não tens {cost} moedas."); return false; }
             if (cost > 0) qs.Wallet[player] = cash - cost;

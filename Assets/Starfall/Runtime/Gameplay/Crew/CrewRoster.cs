@@ -51,6 +51,7 @@ namespace Starfall.Gameplay.Crews
         public const float DesertBelow = 12f;
         public const float MutinyAverage = 25f;
         public readonly List<CrewMember> Members = new();
+        public int Capacity = MaxCrew;   // grows with the captain's Leadership talent
         public int LastPaidDay = -1;
 
         public float Morale
@@ -77,7 +78,7 @@ namespace Starfall.Gameplay.Crews
 
         public bool Hire(CrewMember c, double now, List<CrewEvent> log)
         {
-            if (Members.Count >= MaxCrew || Members.Exists(m => m.Id == c.Id)) return false;
+            if (Members.Count >= Capacity || Members.Exists(m => m.Id == c.Id)) return false;
             c.JoinedAt = now;
             Members.Add(c);
             log?.Add(new CrewEvent(CrewEventKind.Joined, c.Id, $"{c.Name} juntou-se à tripulação ({CrewForge.RoleLabel(c.Role)})."));

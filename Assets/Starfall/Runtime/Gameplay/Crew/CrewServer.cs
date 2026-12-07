@@ -32,6 +32,7 @@ namespace Starfall.Gameplay.Crews
         public CrewRoster Of(string player)
         {
             if (!Rosters.TryGetValue(player, out var r)) Rosters[player] = r = new CrewRoster();
+            if (Progression.CaptainServer.Instance) r.Capacity = CrewRoster.MaxCrew + Progression.CaptainRules.ExtraCrew(Progression.CaptainServer.Instance.Of(player));
             return r;
         }
 
@@ -60,7 +61,9 @@ namespace Starfall.Gameplay.Crews
             foreach (var (player, roster) in Rosters)
             {
                 qs.Wallet.TryGetValue(player, out int wallet);
-                roster.PayWages(today, ref wallet, log);
+                int paid = roster.PayWages(today, ref wallet, log);
+                if (paid > 0 && Progression.CaptainServer.Instance)   // Leadership: part of the wages comes back
+                    wallet += (int)(paid * Progression.CaptainRules.WageDiscount(Progression.CaptainServer.Instance.Of(player)));
                 qs.Wallet[player] = wallet;
                 Flush(player);
             }
@@ -110,7 +113,7 @@ namespace Starfall.Gameplay.Crews
                 var l = qs.Context.Find(id);
                 if (l == null || (l.Kind != LocationKind.FloatingPort && l.Kind != LocationKind.Station)) continue;
                 harbourOf[player] = id;
-                if (Of(player).Members.Count < CrewRoster.MaxCrew)
+                if (Of(player).Members.Count < Of(player).Capacity)
                     GameplayServer.Notify(player, $"Há marinheiros à procura de trabalho em {l.Name}.");
                 break;
             }
