@@ -660,7 +660,7 @@ def build_anims():
 if __name__ == "__main__":
     which = os.environ.get("SFC_ONLY", "")
     todo = {
-        "Pirata": lambda: build_pirate("Pirata", "Superhero_Male", "Male_Ranger", "Hair_Long", (.42, .08, .1), (.9, .7, .3), extra=("sash",)),
+        "Pirata": lambda: build_pirate("Pirata", "Superhero_Male", "Male_Ranger", "Hair_Long", (.56, .12, .1), (.9, .7, .3), extra=("sash",)),
         "Pirata_F": lambda: build_pirate("Pirata_F", "Superhero_Female", "Female_Ranger", "Hair_Long", (.1, .16, .32), (.9, .7, .3), extra=("sash",), female=True, beard=False, hair_tint=(.35, .12, .08)),
         "Tripulante": lambda: build_crew("Tripulante", "Superhero_Male", "Male_Peasant", "Hair_Buzzed", "bandana", (.5, .4, .3), extra=("sash", "trousers")),
         "Mecanica": lambda: build_crew("Mecanica", "Superhero_Female", "Female_Peasant", "Hair_Buns", "none", (.35, .25, .18), extra=("goggles", "vest", "trousers"), beard=False, hair_tint=(.15, .1, .07)),
