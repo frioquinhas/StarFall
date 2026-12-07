@@ -101,6 +101,8 @@ class Ship:
         b.tube([p + Vector((0, -.1, 0)) for p in keel], .05, "SFA_Brass", seg=6, uv_len=2)
         if not boat:
             self.portholes(); self.stem_and_bowsprit(); self.wings(); self.figure_lights(); self.fins(); self.bow_ornament()
+        else:
+            self.wings(.62)
 
     def portholes(self):
         b = self.b
@@ -155,18 +157,18 @@ class Ship:
         m = base + d * 4.0
         b.cyl(m + Vector((-1.6, 0, 0)), m + Vector((1.6, 0, 0)), .05, .05, "SFA_Spar", seg=8)
 
-    def wings(self):
+    def wings(self, wk=1.0):
         """Solar wing sails on brass ribs at the flanks, swept back like fins (they fold in harbour)."""
-        b = self.b
+        b = self.b; boat = self.boat
         for side in (-1, 1):
-            t0 = .42; root = hull_pt(t0, .3 if side > 0 else math.pi - .3, False, .05)
+            t0 = .42 if not boat else .55; root = hull_pt(t0, .3 if side > 0 else math.pi - .3, boat, .05)
             ribs = 5
             tips = []
             for k in range(ribs):
                 f = k / (ribs - 1)
                 ang = math.radians(12 - 44 * f)       # fan downwards
-                swept = 1.0 + 2.6 * f                 # swept back
-                ln = 4.6 - 1.4 * abs(f - .3)
+                swept = (1.0 + 2.6 * f) * wk                 # swept back
+                ln = (4.6 - 1.4 * abs(f - .3)) * wk
                 tip = root + Vector((side * math.cos(ang) * ln, math.sin(ang) * ln, swept))
                 tips.append(tip)
                 mid = (root + tip) / 2 + Vector((0, .25, 0))
@@ -375,7 +377,7 @@ class Ship:
     # -------------------------------------------------------------- engine: brass astral turbine under the stern
     def engine(self):
         b, boat = self.b, self.boat
-        s = .5 if boat else 1.35
+        s = .8 if boat else 1.35
         zc = Zt(1.0) + .35 * s
         yc = Lift(1.0) - Depth(.97, boat) * .62
         c = Vector((0, yc, zc))
