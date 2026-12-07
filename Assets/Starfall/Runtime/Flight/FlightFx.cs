@@ -25,6 +25,16 @@ namespace Starfall.Flight
         /// <summary>Apparent streak speed for a real speed: grows with the log of speed so streaks stay readable from 100 m/s to a jump.</summary>
         public static float ApparentSpeed(float speed) => speed < 1 ? 0 : 70f * Mathf.Log(1 + speed / 60f, 2);
 
+        public static FlightFx Instance { get; private set; }
+        // test harness: pretend the camera flies at this velocity (and in a jump) for a moment
+        static Vector3 debugVel; static bool debugTravel; static float debugUntil = -1;
+        public static void DebugFly(Vector3 velocity, bool travel, float seconds = 3f)
+        {
+            debugVel = velocity; debugTravel = travel; debugUntil = Time.time + seconds;
+            if (Instance) Instance.Prewarm();
+        }
+        bool DebugActive => Time.time < debugUntil;
+
         const int StreakCount = 520; const float StreakBox = 420f;
         readonly List<SpriteDef> streaks = new(); Mesh streakMesh; Material streakMat; Transform streakRoot; MeshRenderer streakR;
         Material flashMat; Transform flashT; float flashAge = 9; float flashSize;
@@ -35,6 +45,9 @@ namespace Starfall.Flight
         Vector3 lastVel; Color[] palette = { Color.white };
         StarSystem paletteFor;
         readonly System.Random rnd = new(7);
+
+        void Awake() { Instance = this; RenderPipelineManager.beginCameraRendering += BeforeCamera; }
+        void BeforeCamera(ScriptableRenderContext ctx, Camera cam) { if (streakRoot && cam == Camera.main) streakRoot.position = cam.transform.position; }
 
         void Start()
         {
@@ -60,7 +73,7 @@ namespace Starfall.Flight
             exposure = prof.Add<ColorAdjustments>(true); exposure.postExposure.Override(-.4f); exposure.postExposure.overrideState = false;
         }
 
-        void OnDestroy() { ShipDrive.JumpEvent -= OnJump; }
+        void OnDestroy() { ShipDrive.JumpEvent -= OnJump; RenderPipelineManager.beginCameraRendering -= BeforeCamera; }
 
         float Range(float a, float b) => a + (b - a) * (float)rnd.NextDouble();
         Vector3 RandomInBox() => new Vector3(Range(-1, 1), Range(-1, 1), Range(-1, 1)) * StreakBox;
@@ -89,10 +102,10 @@ namespace Starfall.Flight
             bool helm = ship != null && rig != null && rig.CurrentMode == CameraRig.Mode.Ship && rig.Target != null;
             UpdatePalette();
 
-            Vector3 vel = helm ? ship.Velocity : Vector3.zero;
+            Vector3 vel = helm ? ship.Velocity : DebugActive ? debugVel : Vector3.zero;
             float speed = vel.magnitude;
             var drive = helm ? ship.Drive : null;
-            bool travel = drive != null && drive.Phase == JumpPhase.Travel;
+            bool travel = drive != null && drive.Phase == JumpPhase.Travel || !helm && DebugActive && debugTravel;
             bool spool = drive != null && drive.Phase == JumpPhase.Spool;
             float neb = Nebulae.Instance ? Nebulae.Instance.CurrentDensity : 0;
 
@@ -136,7 +149,8 @@ namespace Starfall.Flight
                 float app = travel ? 1400f : ApparentSpeed(speed);
                 float vis = travel ? 1 : Mathf.Clamp01((speed - 120f) / 900f);
                 tunnel = Mathf.MoveTowards(tunnel, travel ? 1 : 0, dt * 1.5f);
-                streakR.enabled = vis > .01f && helm;
+                if (!helm && DebugActive && debugTravel) tunnel = 1;
+                streakR.enabled = vis > .01f && (helm || DebugActive);
                 if (streakR.enabled) StepStreaks(cam.transform.position, speed > 1 ? vel / speed : fwd, app, dt);
                 float len = Mathf.Lerp(app * .09f, app * .16f, tunnel);
                 streakMat.SetVector("_Stretch", new Vector4(-(speed > 1 ? vel / speed : fwd).x, -(speed > 1 ? vel / speed : fwd).y, -(speed > 1 ? vel / speed : fwd).z, len));
@@ -175,6 +189,30 @@ namespace Starfall.Flight
                 t.localScale = Vector3.one * size * (1 + age * 3);
                 bursts[i] = (t, m, age, size);
             }
+        }
+
+        /// <summary>Fill the whole streak volume at once (for a still shot of the current debug speed).</summary>
+        void Prewarm()
+        {
+            if (!streakR) return;
+            UpdatePalette();
+            bool travel = debugTravel; tunnel = travel ? 1 : 0;
+            var dir = debugVel.sqrMagnitude > 1 ? debugVel.normalized : Vector3.forward;
+            var side = Vector3.Cross(dir, Mathf.Abs(dir.y) < .9f ? Vector3.up : Vector3.right).normalized; var up = Vector3.Cross(side, dir);
+            for (int i = 0; i < streaks.Count; i++)
+            {
+                var s = streaks[i]; float a = Range(0, Mathf.PI * 2);
+                float rr = travel ? Range(30f, 160f) : Mathf.Sqrt(Range(.02f, 1f)) * StreakBox;
+                s.Pos = dir * Range(-1f, 1f) * StreakBox + (side * Mathf.Cos(a) + up * Mathf.Sin(a)) * rr;
+                var c = palette[rnd.Next(palette.Length)]; if (travel) c = Color.Lerp(c, Color.HSVToRGB(Range(0, 1), .5f, 1), .5f); c.a = 1; s.Color = c;
+                streaks[i] = s;
+            }
+            StepStreaks(Vector3.zero, dir, 0, 0);
+            float app = travel ? 1400f : ApparentSpeed(debugVel.magnitude);
+            streakR.enabled = true;
+            streakMat.SetVector("_Stretch", new Vector4(-dir.x, -dir.y, -dir.z, Mathf.Lerp(app * .09f, app * .16f, tunnel)));
+            streakMat.SetFloat("_Intensity", (travel ? 1 : Mathf.Clamp01((debugVel.magnitude - 120f) / 900f)) * Mathf.Lerp(1.6f, 4f, tunnel));
+            if (post) { chroma.intensity.value = travel ? .55f : .1f; lens.intensity.value = travel ? -.28f : 0; }
         }
 
         void StepStreaks(Vector3 cp, Vector3 dir, float app, float dt)

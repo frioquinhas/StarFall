@@ -21,6 +21,13 @@ namespace Starfall.Flight
                 }
                 return false;
             }
+            if (name == "fx-boost" || name == "fx-cruise" || name == "fx-jump")
+            {
+                var me = Starfall.Net.PirateNet.Local;
+                pivot = me ? me.transform.position : Vector3.zero;
+                FlightFx.DebugFly(Vector3.forward * (name == "fx-boost" ? 700f : name == "fx-cruise" ? 30000f : 200000f), name == "fx-jump");
+                return true;
+            }
             var U = Universe.Instance;
             if (U != null && U.Ready && (name == "core" || name == "band"))
             {
