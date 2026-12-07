@@ -1,0 +1,228 @@
+// Thin Unity adapter for missions. Runs on the server next to GameplayServer: builds the world context from the
+// generated star system, offers the story and generated jobs, and turns what happens in the game (arriving at
+// a world, stealing a ship, escaping) into quest progress. Players are told through toasts until a quest
+// board UI exists; the public methods below are what that UI should call.
+using System.Collections.Generic;
+using Starfall.Core;
+using Starfall.Gen;
+using Starfall.Net;
+using Starfall.World;
+using Unity.Netcode;
+using UnityEngine;
+
+namespace Starfall.Gameplay.Quests
+{
+    public sealed class QuestServer : MonoBehaviour
+    {
+        public static QuestServer Instance { get; private set; }
+
+        // [Palpite] tuning
+        public const float ArrivalFactor = 1.6f;      // within 1.6 planet radii counts as "arrived"
+        public const float EscapeDistance = 8000f;    // metres from where you took a ship
+
+        public WorldContext Context { get; private set; }
+        public FactStore Facts { get; private set; }
+        public QuestGenerator Generator { get; private set; }
+        public QuestBook Book { get; private set; }
+        public StoryCampaign Story { get; private set; }
+        public readonly Dictionary<string, int> Wallet = new();
+
+        // location id -> planet index that physically hosts it (ports, stations and nebulae are anchored to a world)
+        readonly Dictionary<string, int> anchors = new();
+        readonly Dictionary<string, string> lastArrival = new();
+        readonly Dictionary<string, Vector3> takenAt = new();
+        readonly HashSet<string> welcomed = new();
+        double lastTick;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (Instance) return;
+            var go = new GameObject("Starfall.QuestServer");
+            DontDestroyOnLoad(go);
+            Instance = go.AddComponent<QuestServer>();
+        }
+
+        bool EnsureStarted()
+        {
+            if (Book != null) return true;
+            var gs = GameplayServer.Instance;
+            var u = Universe.Instance;
+            if (!gs || gs.Reputation == null || !u || !u.Ready || u.Sys == null) return false;
+
+            Context = BuildContext(u.Sys);
+            Facts = new FactStore();
+            Generator = new QuestGenerator(Context, Facts);
+            Book = new QuestBook(gs.Reputation, Facts);
+            Story = new StoryCampaign(Context);
+
+            Book.StepCompleted += (p, q, s) =>
+            {
+                var next = q.Current;
+                GameplayServer.Notify(p, next == null ? $"✓ {q.Title}" : $"✓ {Short(s)} · Próximo: {Short(next)}");
+            };
+            Book.AwaitingChoice += (p, q) => GameplayServer.Notify(p, $"{q.Title}: chegou a hora de decidir.");
+            Book.Finished += OnFinished;
+            Book.Rewarded += OnRewarded;
+            gs.Ships.Taken += OnShipTaken;
+            return true;
+        }
+
+        WorldContext BuildContext(StarSystem sys)
+        {
+            var ctx = new WorldContext { UniverseSeed = sys.Seed, SystemName = sys.Name };
+            var r = Rng.Stream(sys.Seed, "quest-world");
+            foreach (var pl in sys.Planets)
+            {
+                int danger = System.Array.IndexOf(new[] { "pacífico", "moderado", "perigoso", "mortal" }, pl.Danger);
+                var loc = new Location { Id = "planet:" + pl.Index, Name = pl.Name, Kind = LocationKind.Planet, Danger = Mathf.Max(0, danger),
+                                         Controller = pl.Index == sys.HomePlanet ? Faction.Livre : r.Pick(new[] { Faction.Coroa, Faction.Companhia, Faction.Livre, Faction.Irmandade }) };
+                ctx.Locations.Add(loc); anchors[loc.Id] = pl.Index;
+                if (danger >= 2) Add(ctx, "ruin:" + pl.Index, "Ruínas de " + pl.Name, LocationKind.Ruin, Faction.Livre, danger, pl.Index);
+            }
+            // [Palpite] ports, stations, belt and nebula are anchored to worlds until they exist as real places in the scene
+            int home = sys.HomePlanet, n = sys.Planets.Count;
+            Add(ctx, "port:0", "Porto Flutuante de " + TextForge.Word(r), LocationKind.FloatingPort, Faction.Irmandade, 1, home);
+            Add(ctx, "station:0", "Estação " + TextForge.Word(r), LocationKind.Station, Faction.Companhia, 1, (home + 1) % n);
+            Add(ctx, "station:1", "Fortaleza " + TextForge.Word(r), LocationKind.Station, Faction.Coroa, 2, (home + n - 1) % n);
+            Add(ctx, "belt:0", "Cintura de " + sys.Name, LocationKind.AsteroidBelt, Faction.Livre, 1, n - 1);
+            Add(ctx, "nebula:0", "Nebulosa " + TextForge.Word(r), LocationKind.Nebula, Faction.Livre, 2, n - 1);
+            return ctx;
+        }
+
+        void Add(WorldContext ctx, string id, string name, LocationKind kind, Faction f, int danger, int anchor)
+        {
+            ctx.Locations.Add(new Location { Id = id, Name = name, Kind = kind, Controller = f, Danger = danger });
+            anchors[id] = anchor;
+        }
+
+        void Update()
+        {
+            var nm = NetworkManager.Singleton;
+            if (nm == null || !nm.IsServer || !nm.IsListening) return;
+            if (!EnsureStarted()) return;
+            double now = nm.ServerTime.Time;
+            if (now - lastTick < 1.0) return;
+            lastTick = now;
+
+            int epoch = (int)(now / ReputationBook.SecondsPerGameDay);
+            Book.ExpireOffers(now);
+            foreach (var pirate in PirateNet.All)
+            {
+                if (!pirate.IsSpawned) continue;
+                string player = GameplayServer.PlayerId(pirate.OwnerClientId);
+                if (welcomed.Add(player)) Welcome(player, now, epoch);
+                TrackArrival(player, pirate.transform.position, now);
+                TrackEscape(player, pirate, now);
+            }
+        }
+
+        // ---------- public API for UI and other systems ----------
+
+        /// <summary>The job board for a player: story quests they can start, then generated jobs.</summary>
+        public List<Quest> Board(ulong clientId)
+        {
+            string player = GameplayServer.PlayerId(clientId);
+            var j = Book.Journal(player);
+            double now = NetworkManager.Singleton.ServerTime.Time;
+            int epoch = (int)(now / ReputationBook.SecondsPerGameDay);
+            if (j.BoardEpoch != epoch)
+            {
+                j.Board = Generator.Offer(player, j.Recent, now, epoch);
+                j.BoardEpoch = epoch;
+            }
+            var list = Story.Available(j);
+            list.AddRange(j.Board.FindAll(q => q.State == QuestState.Offered && q.ParentId == null));
+            return list;
+        }
+
+        public bool Accept(ulong clientId, string questId)
+        {
+            string player = GameplayServer.PlayerId(clientId);
+            var q = Board(clientId).Find(x => x.Id == questId);
+            if (q == null || !Book.Accept(player, q, Book.Journal(player).Board)) return false;
+            GameplayServer.Notify(player, $"Nova missão: {q.Title}");
+            return true;
+        }
+
+        public bool Choose(ulong clientId, string questId, string outcomeId) =>
+            Book.Resolve(GameplayServer.PlayerId(clientId), questId, outcomeId, NetworkManager.Singleton.ServerTime.Time);
+
+        /// <summary>Other systems report gameplay here: combat calls Defeat, boarding calls Board, loot calls Retrieve, NPC dialogue calls Talk.</summary>
+        public void Report(ulong clientId, ObjectiveKind kind, string targetId = null, string locationId = null, int amount = 1)
+        {
+            if (Book == null) return;
+            Book.Notify(GameplayServer.PlayerId(clientId), kind, targetId, locationId, amount, NetworkManager.Singleton.ServerTime.Time);
+        }
+
+        // ---------- internals ----------
+
+        void Welcome(string player, double now, int epoch)
+        {
+            var j = Book.Journal(player);
+            // until there is a quest board UI, start the story and the most pressing job automatically
+            foreach (var q in Story.Available(j)) Book.Accept(player, q);
+            // [Palpite] the game has no lifeboat scene yet: the prologue's escape is granted on spawn
+            Book.Notify(player, ObjectiveKind.Escape, "lifeboat", null, 1, now);
+            j.Board = Generator.Offer(player, j.Recent, now, epoch);
+            j.BoardEpoch = epoch;
+            var first = j.Board.Find(q => q.ParentId == null);
+            if (first != null) Book.Accept(player, first, j.Board);
+            var story = j.Active.Find(q => q.Story);
+            GameplayServer.Notify(player, story != null ? $"{story.Title} · {Short(story.Current)}" : "Bem-vindo, pirata.");
+        }
+
+        void TrackArrival(string player, Vector3 pos, double now)
+        {
+            var u = Universe.Instance;
+            var b = u.Nearest(pos, out float surf);
+            if (b == null || b.Planet == null || surf > b.Radius * (ArrivalFactor - 1f)) return;
+            string planetId = "planet:" + b.Planet.Index;
+            if (lastArrival.TryGetValue(player, out var last) && last == planetId) return;
+            lastArrival[player] = planetId;
+            foreach (var (locId, anchor) in anchors)
+                if (anchor == b.Planet.Index) Book.Notify(player, ObjectiveKind.GoTo, null, locId, 1, now);
+        }
+
+        void TrackEscape(string player, PirateNet pirate, double now)
+        {
+            if (!takenAt.TryGetValue(player, out var from)) return;
+            if ((pirate.transform.position - from).sqrMagnitude < EscapeDistance * EscapeDistance) return;
+            takenAt.Remove(player);
+            Book.Notify(player, ObjectiveKind.Escape, null, null, 1, now);
+        }
+
+        void OnShipTaken(ShipRecord ship, TakeResult res)
+        {
+            if (ship.Holder.Kind != OwnerKind.Player || !res.IsTheft) return;
+            string player = ship.Holder.PlayerId;
+            double now = NetworkManager.Singleton.ServerTime.Time;
+            string where = lastArrival.TryGetValue(player, out var l) ? l : null;
+            foreach (var p in PirateNet.All)
+                if (GameplayServer.PlayerId(p.OwnerClientId) == player) takenAt[player] = p.transform.position;
+            Facts.Add(FactKinds.ShipStolen, where ?? "space", now, player, res.Victim.ToString());
+            Book.Notify(player, ObjectiveKind.StealShip, null, where, 1, now);
+        }
+
+        void OnFinished(string player, Quest q, Outcome o)
+        {
+            GameplayServer.Notify(player, o.Text);
+            // the story moves on by itself
+            foreach (var next in Story.Available(Book.Journal(player)))
+                if (Book.Accept(player, next)) GameplayServer.Notify(player, $"Nova missão: {next.Title}");
+        }
+
+        void OnRewarded(string player, Quest q, Effect e)
+        {
+            if (e.Kind == EffectKind.Money && e.Amount > 0)
+            {
+                Wallet.TryGetValue(player, out var cash);
+                Wallet[player] = cash + (int)e.Amount;
+            }
+            // items and ship rewards are handed to the loot and ship systems once they exist
+            Debug.Log($"[Starfall.Quests] {player} rewarded {e.Kind} {e.Key} {e.Amount} for {q.Id}");
+        }
+
+        static string Short(QuestStep s) => s == null || s.Options.Count == 0 ? "" : s.Options[0].Text;
+    }
+}
