@@ -102,6 +102,9 @@ namespace Starfall.Gen
                 float a = v * Mathf.PI * 2;
                 return pts[i] + (nrm * Mathf.Cos(a) + bin * Mathf.Sin(a)) * r;
             });
+            // the grid winds inward for this parametrisation (the inside face showed, so rails and struts read black):
+            // flip every triangle so the outside faces out
+            for (int k = 0; k < b.I.Count; k += 3) (b.I[k + 1], b.I[k + 2]) = (b.I[k + 2], b.I[k + 1]);
             return b.ToMesh("tube", true);
         }
 
