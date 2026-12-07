@@ -76,7 +76,7 @@ namespace Starfall.Flight
         {
             var m = new Material(burstTemplate);
             m.SetColor("_Tint", entered ? new Color(.7f, .8f, 1f) : new Color(1f, .8f, .5f));
-            var t = SpriteKit.Renderer(streakRoot, "Clarão de salto", burstMesh, m).transform; t.position = pos;
+            var t = SpriteKit.Renderer(null, "Clarão de salto", burstMesh, m).transform; t.position = pos;   // a root object, so the floating origin carries it
             bursts.Add((t, m, 0, size));
         }
 
