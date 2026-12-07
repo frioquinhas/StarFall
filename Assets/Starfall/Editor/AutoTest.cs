@@ -155,6 +155,18 @@ namespace Starfall.EditorTools
                     float wait = float.TryParse(Arg(lines, "wait") ?? "8", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var w) ? w : 8;
                     if (!ready) { if (now - phaseStart > 120) Finish(id, "timeout: o pirata nunca ficou a bordo"); return; }
                     if (now - phaseStart < wait) return;
+                    // optional "walk x y seconds [run]": hold the move keys while the shots are taken
+                    var wl = Arg(lines, "walk");
+                    if (wl != null)
+                    {
+                        var wp = wl.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+                        var ic = System.Globalization.CultureInfo.InvariantCulture; var fs = System.Globalization.NumberStyles.Float;
+                        if (wp.Length >= 3 && float.TryParse(wp[0], fs, ic, out var wx) && float.TryParse(wp[1], fs, ic, out var wy) && float.TryParse(wp[2], fs, ic, out var ws))
+                        {
+                            Starfall.UI.GameInput.TestMove = new Vector2(wx, wy); Starfall.UI.GameInput.TestMoveUntil = Time.time + ws;
+                            Starfall.UI.GameInput.TestSprint = wp.Length > 3 && wp[3] == "run";
+                        }
+                    }
                     SessionState.SetInt("sf_at_phase", 2); phaseStart = now; return;
                 case 2: // shots, one per few frames
                     var shots = Shots(lines);
