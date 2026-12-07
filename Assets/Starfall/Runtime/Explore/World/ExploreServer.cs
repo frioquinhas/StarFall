@@ -50,6 +50,11 @@ namespace Starfall.Explore
 
         static float Now => Time.time;
 
+        /// <summary>Server: a creature died (creature, killer client id). Quests and bounties listen.</summary>
+        public static event System.Action<CreatureState, ulong> CreatureKilled;
+        /// <summary>Server: a container or carcass was opened (id, client id).</summary>
+        public static event System.Action<ulong, ulong> ContainerOpened;
+
         public ExploreServer() { FloatingOrigin.Shifted += OnShift; }
         public void Dispose() { FloatingOrigin.Shifted -= OnShift; }
         void OnShift(Vector3 delta) { foreach (var b in bolts) if (!b.Frame) b.Pos -= delta; }
@@ -60,6 +65,7 @@ namespace Starfall.Explore
             if (Opened.Contains(id)) return false;
             if (!PoiCache.Container(id, out _, out _) && !Carcasses.ContainsKey(id)) return false;
             Opened.Add(id);
+            ContainerOpened?.Invoke(id, client);
             return true;
         }
 
@@ -211,6 +217,7 @@ namespace Starfall.Explore
             Carcasses[carcass] = (c.S.Planet, c.S.Index);
             deadUntil[c.Id] = Now + (c.S.Boss ? RespawnSeconds * 4 : RespawnSeconds);
             ConfirmHit(attacker, true);
+            CreatureKilled?.Invoke(c, attacker);
             // any player's component can broadcast to everyone
             foreach (var p in PirateNet.All)
                 if (p.TryGetComponent(out ExplorerNet en)) { en.CreatureDiedRpc(c.Id, (byte)c.S.Planet, (byte)c.S.Index, c.Local, c.Fwd, carcass, attacker); break; }
