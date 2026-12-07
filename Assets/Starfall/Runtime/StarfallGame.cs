@@ -68,7 +68,7 @@ namespace Starfall
             var cam = Camera.main;
             if (cam == null) { var go = new GameObject("Main Camera") { tag = "MainCamera" }; cam = go.AddComponent<Camera>(); go.AddComponent<AudioListener>(); }
             if (!cam.TryGetComponent<HDAdditionalCameraData>(out _)) cam.gameObject.AddComponent<HDAdditionalCameraData>();
-            cam.nearClipPlane = .1f; cam.farClipPlane = 4e6f; cam.fieldOfView = 60;
+            cam.nearClipPlane = .1f; cam.farClipPlane = 5e7f; cam.fieldOfView = 60;
             cam.transform.position = new Vector3(0, 2000, -60000);
             if (!cam.TryGetComponent<CameraRig>(out _)) cam.gameObject.AddComponent<CameraRig>();
             DontDestroyOnLoad(cam.gameObject);
