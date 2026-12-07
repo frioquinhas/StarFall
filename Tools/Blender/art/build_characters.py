@@ -539,7 +539,9 @@ def build_pirate(name, base, outfit, hair, coat_col, trim_col, hat="tricorn", ex
     clothes = [o for o in meshes if o is not body and "Hair" not in o.name and not o.name.startswith(("Eyes", "Eyebrows"))]
     jacket = jacket_from_body(arm, body, "Coat", coat_mat, thick=.03 if not female else .024, open_front=True, z_min=pel.z - .02)
     skirt = coat_skirt(arm, body, "CoatTails", coat_mat, trim_mat, pel.z + .06, pel.z - (.5 if not female else .42), gap_deg=60)
-    n = cull_covered(body, clothes + [jacket], .035)
+    n = cull_covered(body, clothes + [jacket], .06)
+    for c in clothes:
+        if not any(w in c.name for w in ("Belt", "Feet", "Legs")): cull_covered(c, [jacket], .06)
     print("culled", n)
     if hat == "tricorn":
         hat_tricorn(arm, "Tricorn", felt_mat, trim_mat, feather=material("SFC_Feather", (.85, .2, .12), rough=.9) if "feather" in extra else None,
@@ -571,7 +573,10 @@ def build_crew(name, base, outfit, hair, headwear, cloth_col, extra=(), beard=Tr
     if "navycoat" in extra:
         added.append(jacket_from_body(arm, body, "NavyCoat", cloth, thick=.03, open_front=False, z_min=bone_pos(arm, "pelvis").z - .05))
         coat_skirt(arm, body, "NavyTails", cloth, trim, bone_pos(arm, "pelvis").z + .06, bone_pos(arm, "pelvis").z - .32, gap_deg=40, flare=.08)
-    n = cull_covered(body, clothes + added, .035)
+    n = cull_covered(body, clothes + added, .06)
+    if added:
+        for c in clothes:
+            if not any(w in c.name for w in ("Belt", "Feet")): cull_covered(c, added, .05)
     if headwear == "bandana":
         bandana(arm, "Bandana", material("SFC_Bandana", (1, 1, 1), fabric_tex("band_tex", (.7, .15, .12), 13)))
     elif headwear == "cap":
