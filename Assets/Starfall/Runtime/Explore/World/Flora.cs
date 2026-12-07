@@ -37,7 +37,7 @@ namespace Starfall.Explore
             void K(Mesh m, Material mat, float density, float minS, float maxS, float range, float solid = 0, bool tilt = false, float sink = .1f, Material top = null)
                 => list.Add(new Kind { Mesh = m, Mat = Inst(mat), Mat2 = top ? Inst(top) : null, Density = density, MinS = minS, MaxS = maxS, Range = range, Solid = solid, Tilt = tilt, Sink = sink });
             var stalkMat = ExploreArt.Plain(new Color(.85f, .8f, .72f), .3f);
-            var warmBark = ExploreArt.Plain(new Color(.36f, .25f, .16f), .15f);
+            var warmBark = ExploreArt.Plain(new Color(.46f, .32f, .2f), .15f);
             // a near mesh plus a cheap far mesh swapped in past lodDist
             void KL(Mesh near, Mesh far, float lodDist, Material mat, float density, float minS, float maxS, float range, float solid, Material top)
             { K(near, mat, density, minS, maxS, range, solid, false, .1f, top); var last = list[list.Count - 1]; last.Far = far; last.LodDist = lodDist; }
@@ -65,10 +65,16 @@ namespace Starfall.Explore
                     break;
                 }
                 case PlanetType.Oceanico:
-                    KL(BroadTree(3, false), BroadTree(3, true), 110, warmBark, .0025f, 6f, 12f, 420, .05f, ExploreArt.Foliage(new Color(.2f, .55f, .4f), ExploreArt.Leaf.Cluster));
-                    K(Fern(2), ExploreArt.Foliage(new Color(.22f, .55f, .4f), ExploreArt.Leaf.Frond), .03f, .8f, 1.8f, 70, 0, true, .05f);
-                    K(Grass(2), Leaf(new Color(.2f, .48f, .38f)), .35f, .6f, 1.4f, 55, 0, true);
-                    K(Fan(), ExploreArt.Glowing(new Color(.1f, .42f, .48f), new Color(.2f, .9f, 1f), .2f), .004f, .8f, 2.2f, 160, 0, true);
+                    // tropical island forest: broadleaves, shrubs, ferns, flowers, lush grass
+                    KL(BroadTree(3, false), BroadTree(3, true), 110, warmBark, .0035f, 7f, 14f, 420, .05f, ExploreArt.Foliage(new Color(.3f, .62f, .3f), ExploreArt.Leaf.Cluster));
+                    KL(BroadTree(4, false), BroadTree(4, true), 110, warmBark, .002f, 9f, 16f, 420, .05f, ExploreArt.Foliage(new Color(.4f, .66f, .22f), ExploreArt.Leaf.Cluster));
+                    K(Bush(2), ExploreArt.Foliage(new Color(.32f, .6f, .28f), ExploreArt.Leaf.Cluster), .018f, .8f, 2f, 140, 0, false, .15f);
+                    K(Fern(2), ExploreArt.Foliage(new Color(.3f, .6f, .3f), ExploreArt.Leaf.Frond), .045f, .8f, 1.8f, 70, 0, true, .05f);
+                    K(Flowers(3), ExploreArt.Foliage(Color.white, ExploreArt.Leaf.Flower, new Color(1f, .5f, .35f)), .015f, .6f, 1.1f, 60, 0, true, 0);
+                    K(Flowers(4), ExploreArt.Foliage(Color.white, ExploreArt.Leaf.Flower, new Color(1f, .9f, .4f)), .01f, .6f, 1.1f, 60, 0, true, 0);
+                    K(Mushroom(2), stalkMat, .003f, .25f, .6f, 60, 0, false, .05f, ExploreArt.Plain(new Color(.8f, .12f, .08f), .45f));
+                    K(Grass(2), Leaf(new Color(.36f, .6f, .26f)), .45f, .6f, 1.4f, 60, 0, true);
+                    K(Fan(), ExploreArt.Glowing(new Color(.1f, .42f, .48f), new Color(.2f, .9f, 1f), .2f), .0015f, .8f, 2.2f, 160, 0, true);
                     break;
                 case PlanetType.Exotico:
                     K(Mushroom(1), stalkMat, .003f, 4f, 11f, 420, .08f, false, .1f, ExploreArt.Glowing(new Color(.75f, .45f, .9f), new Color(.6f, .3f, 1f), .35f));
@@ -148,7 +154,7 @@ namespace Starfall.Explore
             int i0 = b.V.Count;
             var p = new[] { c - side * w * .5f - up * h * .5f, c + side * w * .5f - up * h * .5f, c + side * w * .5f + up * h * .5f, c - side * w * .5f + up * h * .5f };
             var uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
-            for (int k = 0; k < 4; k++) { b.V.Add(p[k]); b.UV.Add(uv[k]); b.N.Add(((p[k] - from).normalized + Vector3.up * .35f).normalized); }
+            for (int k = 0; k < 4; k++) { b.V.Add(p[k]); b.UV.Add(uv[k]); b.N.Add(((p[k] - from).normalized + Vector3.up * .7f).normalized); }
             b.I.Add(i0); b.I.Add(i0 + 2); b.I.Add(i0 + 1); b.I.Add(i0); b.I.Add(i0 + 3); b.I.Add(i0 + 2);
         }
 
@@ -160,8 +166,9 @@ namespace Starfall.Explore
                 for (int i = 0; i < perBlob; i++)
                 {
                     var d = Random3(r); if (d.y < -.55f) d.y = -d.y * .5f;   // fewer cards underneath
-                    var at = c + d.normalized * rad * Mathf.Lerp(.55f, 1f, Mathf.Sqrt(r.Next()));
-                    Card(b, at, (d.normalized + r.Range(-.4f, .4f) * Vector3.up).normalized, size * r.Range(.8f, 1.25f), size * r.Range(.8f, 1.25f), r.Range(0, 360), c);
+                    float depth = Mathf.Lerp(.35f, .92f, Mathf.Sqrt(r.Next())), cs = size * Mathf.Lerp(1.2f, .8f, depth);   // inner cards bigger, rim cards smaller
+                    var at = c + d.normalized * rad * depth;
+                    Card(b, at, (d.normalized + r.Range(-.4f, .4f) * Vector3.up).normalized, cs * r.Range(.85f, 1.15f), cs * r.Range(.85f, 1.15f), r.Range(0, 360), c);
                 }
             return b.ToMesh("crown");
         }
