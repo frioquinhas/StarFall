@@ -196,7 +196,8 @@ namespace Starfall.Gen
             {
                 float d = Mathf.Min(1, new Vector2(x - size / 2f + .5f, y - size / 2f + .5f).magnitude / (size / 2f));
                 Color c = d < midAt ? Color.Lerp(inner, mid, d / midAt) : Color.Lerp(mid, new Color(mid.r, mid.g, mid.b, 0), (d - midAt) / (1 - midAt));
-                px[y * size + x] = c;
+                // premultiplied: additive glows ignore alpha, so the colour itself must fade to black at the edge
+                px[y * size + x] = new Color(c.r * c.a, c.g * c.a, c.b * c.a, c.a);
             }
             return Upload(px, size, size, true, TextureWrapMode.Clamp);
         }

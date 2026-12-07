@@ -61,7 +61,7 @@ namespace Starfall.Ship
             var windows = Mats.Lit(new Color(.2f, .1f, 0)); Mats.SetEmissive(windows, new Color(1f, .62f, .25f) * 6f);
             Color? stripe = paint.hasStripe ? Colors.Hex(paint.stripe) : null;
             sm.SailMat = Mats.Lit(Color.white, .15f, 0, TextureGen.Sail(Colors.Hex(paint.sail), stripe));
-            sm.SailMat.SetFloat("_DoubleSidedEnable", 1); Mats.SetEmissive(sm.SailMat, new Color(1f, .7f, .35f) * (faction == Faction.Irmandade ? .15f : .6f), sm.SailMat.GetTexture("_BaseColorMap"));
+            sm.SailMat.SetFloat("_DoubleSidedEnable", 1); Mats.SetEmissive(sm.SailMat, new Color(1f, .7f, .35f) * (faction == Faction.Irmandade ? .04f : .12f), sm.SailMat.GetTexture("_BaseColorMap"));
 
             // hull: U-shaped sections along the keel, bow at -Z
             var hb = new MeshBuilder();

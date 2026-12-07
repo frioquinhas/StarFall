@@ -62,9 +62,9 @@ namespace Starfall.World
             float WS = Config.WorldScale;
             var star = new GameObject("Estrela").transform; star.SetParent(root, false);
             var starR = Sys.Star.Radius * WS;
-            Renderable(star, MeshGen.Sphere(starR, 64, 40), Mats.Glow(Sys.Star.Color * 25f));
+            Renderable(star, MeshGen.Sphere(starR, 64, 40), Mats.Glow(Sys.Star.Color * 10f));
             var corona = new GameObject("Coroa").transform; corona.SetParent(star, false);
-            Renderable(corona, MeshGen.Quad(1), Mats.Glow(Sys.Star.Color * 6f, TextureGen.Radial(Color.white, new Color(Sys.Star.Color.r, Sys.Star.Color.g, Sys.Star.Color.b, .7f), .2f)));
+            Renderable(corona, MeshGen.Quad(1), Mats.Glow(Sys.Star.Color * 1.5f, TextureGen.Radial(Color.white, new Color(Sys.Star.Color.r, Sys.Star.Color.g, Sys.Star.Color.b, .7f), .2f)));
             billboards.Add((corona, starR * 7));
             Bodies.Add(new Body { Name = Sys.Name + " (estrela)", T = star, Radius = starR, SurfaceG = 30, IsStar = true });
 
@@ -199,9 +199,9 @@ namespace Starfall.World
             var fog = prof.Add<Fog>(true); fog.enabled.Override(false);
             var shadows = prof.Add<HDShadowSettings>(true); shadows.maxShadowDistance.Override(600f);
             // painterly grade: warm golden highlights, violet shadows, soft glow
-            var bloom = prof.Add<Bloom>(true); bloom.intensity.Override(.45f); bloom.scatter.Override(.8f); bloom.threshold.Override(1.1f);
+            var bloom = prof.Add<Bloom>(true); bloom.intensity.Override(.18f); bloom.scatter.Override(.6f); bloom.threshold.Override(1.6f);
             var tm = prof.Add<Tonemapping>(true); tm.mode.Override(TonemappingMode.ACES);
-            var ca = prof.Add<ColorAdjustments>(true); ca.saturation.Override(14f); ca.contrast.Override(6f); ca.postExposure.Override(.2f);
+            var ca = prof.Add<ColorAdjustments>(true); ca.saturation.Override(14f); ca.contrast.Override(6f); ca.postExposure.Override(-.4f);
             var st = prof.Add<SplitToning>(true); st.shadows.Override(new Color(.46f, .32f, .72f)); st.highlights.Override(new Color(1f, .8f, .5f)); st.balance.Override(-15f);
             var vg = prof.Add<Vignette>(true); vg.intensity.Override(.28f); vg.smoothness.Override(.5f);
         }
