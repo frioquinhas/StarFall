@@ -198,7 +198,7 @@ class Ship:
             depth = 2.6 * math.sin(math.pi * u) ** .8 * (1 - .3 * u)
             sweep = 1.4 * v * v
             return top + Vector((0, -depth * v, sweep))
-        b.grid(keel, 18, 8, "SFA_SolarSail", double=True, uvfn=lambda u, v: (u, 1 - v))
+        b.grid(keel, 18, 8, "SFA_FinSail", double=True, uvfn=lambda u, v: (u, 1 - v))
         b.tube([keel(i / 18, 1) for i in range(19)], .05, "SFA_Brass", seg=6)
         for k in range(5):
             u = (k + .5) / 5
