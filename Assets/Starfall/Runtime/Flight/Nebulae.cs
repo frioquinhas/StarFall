@@ -175,7 +175,7 @@ namespace Starfall.Flight
                 var q = Quaternion.Inverse(c.Rotation) * (wp - c.Center); q.x /= c.Elongation; float dn = q.magnitude / R;
                 float facing = Vector3.Dot((wp - c.Center).normalized, toStar);
                 float light = Mathf.Lerp(.25f, 1.7f, Mathf.SmoothStep(0, 1, facing * .6f + .45f)) * Mathf.Lerp(.55f, 1.2f, dn);
-                var col = c.ColorAt(dn) * r.Range(.75f, 1.15f) * light * (c.Dust ? .2f : .3f);
+                var col = SpriteKit.Saturate(c.ColorAt(dn), c.Dust ? 1f : 1.25f) * r.Range(.75f, 1.15f) * light * (c.Dust ? .2f : .3f);
                 col.a = Mathf.Lerp(.95f, .25f, dn);   // dense hearts dim what lies behind them
                 if (facing > .55f && dn > .55f) col = Color.Lerp(col, c.Core * .6f, .35f);   // hot rim on the star side
                 // dark dust lanes on the shadowed side: sculpted silhouettes against the glow
