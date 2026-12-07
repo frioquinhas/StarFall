@@ -141,9 +141,9 @@ namespace Starfall.Art
                 "SFA_Leather" => Textured("SFA_Leather", Color.white, .35f, 0),
                 "SFA_Rock" => Textured("SFA_Rock", Color.white, .1f, 0),
                 "SFA_SolarSail" => Sail(p.sail, f == Faction.Irmandade ? .35f : 1f),
-                "SFA_Glass" => Emissive(new Color(.25f, .14f, .05f), new Color(1f, .62f, .28f) * .9f),
+                "SFA_Glass" => Emissive(new Color(.12f, .07f, .03f), new Color(1f, .6f, .26f) * .55f),
                 "SFA_Lantern" => Emissive(new Color(1f, .85f, .55f), new Color(1f, .78f, .45f) * 1.3f),
-                "SFA_EngineCore" => Emissive(new Color(.3f, .6f, 1f), new Color(.45f, .75f, 1f) * 1.8f),
+                "SFA_EngineCore" => Emissive(new Color(.3f, .6f, 1f), new Color(.45f, .75f, 1f) * 1.0f),
                 "SFA_Caulk" => Mats.Lit(new Color(.05f, .035f, .025f), .1f),
                 "SFA_Cloth" => Mats.Lit(original ? original.color : new Color(.5f, .1f, .08f), .15f),
                 _ => null,
@@ -194,8 +194,14 @@ namespace Starfall.Art
         static Material CharacterMat(string slot, Material original)
         {
             // character slots keep their imported albedo texture (Quaternius atlases), rebuilt as HDRP/Lit
-            var tex = original.HasProperty("_BaseColorMap") ? original.GetTexture("_BaseColorMap") : original.mainTexture;
-            var col = original.HasProperty("_BaseColor") ? original.GetColor("_BaseColor") : original.color;
+            // albedo baked by build_characters.py to Textures/Characters/<slot>_A (independent of FBX-embedded images)
+            Texture tex = Tex("Characters/" + slot + "_A");
+            var col = Color.white;
+            if (tex == null)
+            {
+                tex = original.HasProperty("_BaseColorMap") ? original.GetTexture("_BaseColorMap") : original.mainTexture;
+                col = original.HasProperty("_BaseColor") ? original.GetColor("_BaseColor") : original.color;
+            }
             float smooth = slot.Contains("Metal") || slot.Contains("Brass") ? .65f : slot.Contains("Leather") ? .35f : slot.Contains("Skin") ? .4f : .2f;
             float metal = slot.Contains("Metal") || slot.Contains("Brass") ? 1 : 0;
             var m = Mats.Lit(col, smooth, metal, tex);

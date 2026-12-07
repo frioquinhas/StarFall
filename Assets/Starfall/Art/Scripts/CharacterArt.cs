@@ -17,7 +17,6 @@ namespace Starfall.Art
         readonly List<float> weights = new();
         int current = -1;
         float oneShotLeft;
-        string oneShotReturn;
 
         /// <summary>Horizontal speed in m/s (picks idle, walk, jog or sprint).</summary>
         public float Speed;
@@ -86,7 +85,7 @@ namespace Starfall.Art
             if (k < 0) return;
             if (k != current || oneShot) mixer.GetInput(k).SetTime(0);
             current = k; fadeTime = Mathf.Max(.01f, fade);
-            if (oneShot) { oneShotLeft = Clips[clip].length - fade; oneShotReturn = null; }
+            if (oneShot) { oneShotLeft = Clips[clip].length - fade; }
         }
         float fadeTime = .2f;
 

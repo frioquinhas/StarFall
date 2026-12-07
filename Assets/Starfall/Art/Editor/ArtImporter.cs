@@ -10,6 +10,7 @@ namespace Starfall.EditorTools
     public sealed class ArtImporter : AssetPostprocessor
     {
         const string Root = "Assets/Starfall/Art/";
+        public override uint GetVersion() => 3;   // bump to force a reimport of the art after rule changes
 
         void OnPreprocessTexture()
         {
@@ -69,6 +70,16 @@ namespace Starfall.EditorTools
                 c.keepOriginalOrientation = true; c.keepOriginalPositionY = true; c.keepOriginalPositionXZ = true;
             }
             mi.clipAnimations = clips;
+        }
+
+        // The Blender armature object is the FBX root: its baked transform keys (incl. the -90 deg axis
+        // conversion) would tip every character onto its back. Keep only bone curves.
+        void OnPostprocessAnimation(GameObject root, AnimationClip clip)
+        {
+            if (!assetPath.StartsWith(Root) || !assetPath.Contains("/Anims")) return;
+            foreach (var b in AnimationUtility.GetCurveBindings(clip))
+                if (string.IsNullOrEmpty(b.path) || b.path == "Armature")
+                    AnimationUtility.SetEditorCurve(clip, b, null);
         }
     }
 }
