@@ -117,18 +117,18 @@ namespace Starfall.World
         void RestyleStar(StarSystem sys, Transform root, float starR)
         {
             var star = root.Find("Estrela"); if (!star) return;
-            var col = sys.Star.Color;
+            var col = Color.Lerp(sys.Star.Color, new Color(1f, .72f, .38f), .45f);   // the film's suns are warm and golden
             var sh = Shader.Find("Starfall/StarSurface");
             if (sh != null && sh.isSupported && star.TryGetComponent(out MeshRenderer mr))
             {
                 var m = new Material(sh) { renderQueue = 2990 };
-                m.SetColor("_Color", col); m.SetFloat("_Intensity", 5f);
+                m.SetColor("_Color", col); m.SetFloat("_Intensity", 1.9f);
                 mr.sharedMaterial = m;
             }
             var corona = star.Find("Coroa"); if (corona && corona.TryGetComponent(out MeshRenderer cr)) cr.enabled = false;
             // layered glows: tight bright rim, warm halo, very wide faint bloom
             var tex = TextureGen.Radial(Color.white, new Color(1, 1, 1, .5f), .15f);
-            var layers = new[] { (1.18f, 2.2f), (1.8f, .7f), (3.6f, .22f), (9f, .06f), (22f, .018f) };
+            var layers = new[] { (1.12f, 1.1f), (1.5f, .55f), (2.6f, .22f), (6f, .07f), (16f, .02f) };
             var glows = new List<SpriteDef>();
             foreach (var (size, gain) in layers)
             {
