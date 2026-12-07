@@ -55,6 +55,9 @@ namespace Starfall.Net
         public const float MaxHealth = 100f;
         float health = MaxHealth; float lastHeatToast;
         public float Health => health;
+        /// <summary>Last thing that hurt this pirate and how much in total (test logs).</summary>
+        public string HurtLog { get; private set; } = "";
+        float heatTaken;
         public bool Started => started;
         public float Heat { get; private set; }
 
@@ -423,7 +426,8 @@ namespace Starfall.Net
         {
             Heat = U.HeatAt(transform.position);
             if (Heat <= 0) { if (Time.time - lastHurt > 6f) health = Mathf.Min(MaxHealth, health + dt * 4f); return false; }
-            health -= dt * Heat * Heat * 35f;
+            health -= dt * Heat * Heat * 35f; heatTaken += dt * Heat * Heat * 35f;
+            HurtLog = $"calor {heatTaken:0.0} (heat {Heat:0.00})";
             if (Time.time - lastHeatToast > 6f) { lastHeatToast = Time.time; Hud.Toast("Calor da estrela! Afasta-te antes que te queimes."); }
             if (health > 0) return false;
             Hud.Toast(U.InsideStar(transform.position) ? "Mergulhaste na estrela e ardeste. Voltas a acordar a bordo do teu navio." : "Morreste queimado pelo calor da estrela. Voltas a acordar a bordo do teu navio.");
@@ -442,7 +446,7 @@ namespace Starfall.Net
         public void ApplyDamage(float amount, string cause)
         {
             if (!IsOwner || !started || amount <= 0) return;
-            health -= amount; lastHurt = Time.time;
+            health -= amount; lastHurt = Time.time; HurtLog = $"{cause} {amount:0.0}";
             Debug.Log($"[Starfall] dano {amount:0.0} ({cause}) vida {health:0}");
             if (health > 0) return;
             Hud.Toast((string.IsNullOrEmpty(cause) ? "Morreste." : cause + ". Morreste.") + " Voltas a acordar a bordo do teu navio.");

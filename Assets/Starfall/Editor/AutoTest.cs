@@ -275,7 +275,7 @@ namespace Starfall.EditorTools
                 frameMs.Sort();
                 string fps = frameMs.Count > 10 ? $"frame ms: median {frameMs[frameMs.Count / 2]:0.0}, p95 {frameMs[(int)(frameMs.Count * .95f)]:0.0}" : "frame ms: n/a";
                 var me = PirateNet.Local;
-                string state = me != null ? $"pirate mode {me.Mode}, pos {me.transform.position}, ship {(me.Ship ? me.Ship.DisplayName : "-")}, health {me.Health:0}" : "no pirate";
+                string state = me != null ? $"pirate mode {me.Mode}, pos {me.transform.position}, ship {(me.Ship ? me.Ship.DisplayName : "-")}, health {me.Health:0} ({me.HurtLog})" : "no pirate";
                 lock (log) File.WriteAllText(Path.Combine(dir, "log.txt"), $"result {result}\n{fps}\n{state}\nships {ShipNet.All.Count}\n\n{log}");
             }
             catch (System.Exception e) { Debug.LogException(e); }
