@@ -18,6 +18,7 @@ namespace Starfall.World
         sealed class Gen
         {
             public Noise N, N2, D; public float R, Sea, Relief; public bool Flat; public Quaternion ToSurface;
+            public (float, Vector3)[] Pal; public float Hk; public PlanetType Type;
         }
         static readonly Dictionary<Body, Gen> gens = new();
 
@@ -35,6 +36,7 @@ namespace Starfall.World
                 R = b.Radius, Sea = T.Sea, Flat = P.Type == PlanetType.Gasoso,
                 Relief = Mathf.Clamp(b.Radius * .015f, 40f, 300f),
                 ToSurface = Quaternion.Inverse(surfaceTilt),
+                Pal = TextureGen.Palette(P.Type), Hk = 1 + P.Hue * .12f, Type = P.Type,
             };
         }
 
@@ -69,6 +71,58 @@ namespace Starfall.World
             float detail = g.D.Fbm(d.x * k1, d.y * k1, d.z * k1, 4) * 14f + g.D.Fbm(d.x * k2, d.y * k2, d.z * k2, 3) * 2.2f;
             return g.R + hills + detail * shore;
         }
+
+        /// <summary>Ground colour (0..1 linear-ish sRGB values as the planet texture uses), smoothness and lava glow
+        /// at a planet-local direction: the same recipe as TextureGen.PlanetSync, plus close-up variation and rock on
+        /// steep slopes (slope = 1 - dot(normal, up)). Used to paint the terrain chunks at far higher resolution.</summary>
+        internal static void Paint(Body b, Vector3 dir, float slope, out Color32 albedo, out Color32 mask, out Color32 glow)
+        {
+            albedo = new Color32(128, 128, 128, 255); mask = new Color32(0, 255, 0, 30); glow = new Color32(0, 0, 0, 255);
+            if (!gens.TryGetValue(b, out var g) || g.Flat) return;
+            var d = (g.ToSurface * dir).normalized; float dx = d.x, dy = d.y, dz = d.z;
+            float h = g.N.Fbm(dx * 1.8f, dy * 1.8f, dz * 1.8f, 7) * .9f + .5f;
+            h += Mathf.Abs(g.N2.Fbm(dx * 5, dy * 5, dz * 5, 4)) * .15f - .07f;
+            float hTex = h;
+            if (g.Type == PlanetType.Desertico) hTex += Mathf.Sin(dx * 40 + g.N2.Sample(dx * 6, dy * 6, dz * 6) * 8) * .025f;
+            var c = TextureGen.Ramp(g.Pal, hTex);
+            bool water = h < g.Sea;
+            float polar = Mathf.Abs(dy) + g.N2.Sample(dx * 8, dy * 8, dz * 8) * .08f;
+            bool ice = (g.Type == PlanetType.Verdejante || g.Type == PlanetType.Oceanico) && polar > .82f;
+            if (ice) c = new Vector3(240, 245, 250);
+            float smooth = water ? .88f : .12f;
+            if (!water)
+            {
+                // close-up variation: patches of lighter/darker ground and a slight hue wander
+                float k = g.R / 60f, k2 = g.R / 9f;
+                float v = g.D.Fbm(dx * k, dy * k, dz * k, 3) * .22f + g.D.Fbm(dx * k2 + 9, dy * k2, dz * k2, 2) * .08f;
+                c *= 1 + v;
+                c = new Vector3(c.x * (1 + v * .3f), c.y, c.z * (1 - v * .3f));
+                // bare rock on steep slopes (not on ice), darker in crevices
+                if (!ice && g.Type != PlanetType.Gelado)
+                {
+                    float rock = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.07f, .22f, slope + v * .1f));
+                    var rc = new Vector3(118, 104, 92) * (.85f + v);
+                    c = Vector3.Lerp(c, rc, rock); smooth = Mathf.Lerp(smooth, .22f, rock);
+                }
+                else if (ice) { float rock = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.3f, .5f, slope)); c = Vector3.Lerp(c, new Vector3(150, 160, 175), rock); }
+            }
+            else
+            {
+                // shallows lighter and greener near the coast
+                float shallow = Mathf.Clamp01(1 - (g.Sea - h) * 18f);
+                c = Vector3.Lerp(c, c * 1.25f + new Vector3(0, 18, 14), shallow * .6f);
+            }
+            c = new Vector3(c.x * g.Hk, c.y, c.z * (2 - g.Hk));
+            byte B(float f) => (byte)Mathf.Clamp(Mathf.RoundToInt(f), 0, 255);
+            albedo = new Color32(B(c.x), B(c.y), B(c.z), 255);
+            mask = new Color32(0, 255, (byte)(water ? 0 : 255), B(smooth * 255));
+            if (g.Type == PlanetType.Vulcanico)
+            {
+                float crack = Mathf.Max(0, 1 - Mathf.Abs(g.N2.Fbm(dx * 4, dy * 4, dz * 4, 4)) * 9);
+                glow = new Color32(B(255 * crack), B(90 * crack), B(20 * crack), 255);
+            }
+        }
+        internal static bool Volcanic(Body b) => gens.TryGetValue(b, out var g) && g.Type == PlanetType.Vulcanico;
 
         internal static Vector3 SurfaceDir(Body b, Vector3 dir) => gens.TryGetValue(b, out var g) ? (g.ToSurface * dir).normalized : dir;
     }
@@ -108,10 +162,11 @@ namespace Starfall.World
         {
             public int Face, Depth; public Vector2 C; public float S;   // face coords centre, half extent
             public Vector3 Centre; public float Edge;                    // planet-local centre on the ground, edge metres
-            public GameObject Go; public Task<ChunkData> Job; public Node[] Kids;
+            public GameObject Go; public Task<ChunkData> Job; public Node[] Kids; public Texture2D TA, TM, TE;
             public bool Ready => Go != null;
         }
-        sealed class ChunkData { public Vector3[] V, N; public Vector2[] UV, UV2; public int[] I; public Vector3 Origin; }
+        sealed class ChunkData { public Vector3[] V, N; public Vector2[] UV, UV2; public int[] I; public Vector3 Origin; public Color32[] Alb, Mask, Glow; }
+        const int TexRes = 64;
 
         public static PlanetLod Attach(Body b, Material surfaceMat, Renderer baseSphere)
         {
@@ -129,6 +184,13 @@ namespace Starfall.World
         // gets grain, pebbles and small bumps up close instead of a smooth smear of the planet-wide texture
         public const float DetailTile = 11f;   // metres per repeat of the detail texture
         static Texture2D detailTex;
+
+        static Texture2D Tex(Color32[] px, bool linear)
+        {
+            var t = new Texture2D(TexRes, TexRes, TextureFormat.RGBA32, true, linear) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
+            t.SetPixels32(px); t.Apply(true, true);
+            return t;
+        }
 
         static Material DetailMaterial(Material surface)
         {
@@ -260,6 +322,7 @@ namespace Starfall.World
         {
             if (n.Kids != null) foreach (var k in n.Kids) Drop(k);
             if (n.Go) { var mf = n.Go.GetComponent<MeshFilter>(); if (mf && mf.sharedMesh) Destroy(mf.sharedMesh); Destroy(n.Go); }
+            if (n.TA) Destroy(n.TA); if (n.TM) Destroy(n.TM); if (n.TE) Destroy(n.TE); n.TA = n.TM = n.TE = null;
             n.Go = null; n.Job = null; n.Kids = null;
         }
 
@@ -282,6 +345,11 @@ namespace Starfall.World
             var go = new GameObject("c"); go.transform.SetParent(holder, false); go.transform.localPosition = data.Origin;
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = mat;
+            n.TA = Tex(data.Alb, false); n.TM = Tex(data.Mask, true); n.TE = data.Glow != null ? Tex(data.Glow, false) : null;
+            var mpb = new MaterialPropertyBlock();
+            mpb.SetTexture("_BaseColorMap", n.TA); mpb.SetTexture("_MaskMap", n.TM);
+            if (n.TE) mpb.SetTexture("_EmissiveColorMap", n.TE);
+            r.SetPropertyBlock(mpb);
             r.shadowCastingMode = n.Edge < 3000 ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
             n.Go = go;
         }
@@ -314,16 +382,23 @@ namespace Starfall.World
                     if (Vector3.Dot(nn, dirs[k]) < 0) nn = -nn;
                     N[k] = nn;
                 }
-            // equirectangular UVs in the textured frame, unwrapped across the date line within the chunk
-            float minU = 1, maxU = 0;
-            for (int k = 0; k < inner; k++)
-            {
-                var sd = PlanetTerrain.SurfaceDir(b, dirs[k]);
-                float uu = Mathf.Atan2(sd.z, sd.x) / (Mathf.PI * 2); if (uu < 0) uu += 1;
-                UV[k] = new Vector2(uu, Mathf.Asin(Mathf.Clamp(sd.y, -1, 1)) / Mathf.PI + .5f);
-                minU = Mathf.Min(minU, uu); maxU = Mathf.Max(maxU, uu);
-            }
-            if (maxU - minU > .5f) for (int k = 0; k < inner; k++) if (UV[k].x < .5f) UV[k].x += 1;
+            // chunk-local UVs onto the chunk's own painted textures (texel centres on the chunk edges, so neighbours meet)
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++)
+                    UV[j * n + i] = new Vector2((.5f + i / (float)Res * (TexRes - 1)) / TexRes, (.5f + j / (float)Res * (TexRes - 1)) / TexRes);
+            var alb = new Color32[TexRes * TexRes]; var msk = new Color32[TexRes * TexRes]; var glw = PlanetTerrain.Volcanic(b) ? new Color32[TexRes * TexRes] : null;
+            for (int y = 0; y < TexRes; y++)
+                for (int x = 0; x < TexRes; x++)
+                {
+                    float fx = x / (float)(TexRes - 1), fy = y / (float)(TexRes - 1);
+                    var d = Dir(face, c.x - s + fx * 2 * s, c.y - s + fy * 2 * s);
+                    // slope from the vertex normals (bilinear)
+                    float gx = fx * Res, gy = fy * Res; int i0 = Mathf.Min(Res - 1, (int)gx), j0 = Mathf.Min(Res - 1, (int)gy); float tx = gx - i0, ty = gy - j0;
+                    var nn = Vector3.Lerp(Vector3.Lerp(N[j0 * n + i0], N[j0 * n + i0 + 1], tx), Vector3.Lerp(N[(j0 + 1) * n + i0], N[(j0 + 1) * n + i0 + 1], tx), ty);
+                    float slope = 1 - Vector3.Dot(nn.normalized, d);
+                    PlanetTerrain.Paint(b, d, slope, out alb[y * TexRes + x], out msk[y * TexRes + x], out var ge);
+                    if (glw != null) glw[y * TexRes + x] = ge;
+                }
             var I = new List<int>(Res * Res * 6 + ring * 12);
             // Unity's front face for (a, b, c) has normal Cross(b - a, c - a): pick the winding that faces outward
             // decide from the actual geometry of the first quad (robust to any face-axis handedness)
@@ -353,7 +428,7 @@ namespace Starfall.World
                 I.Add(a); I.Add(bb); I.Add(a2); I.Add(bb); I.Add(b2); I.Add(a2);
                 I.Add(a); I.Add(a2); I.Add(bb); I.Add(bb); I.Add(a2); I.Add(b2);   // both windings: skirts never vanish
             }
-            return new ChunkData { V = V, N = N, UV = UV, UV2 = UV2, I = I.ToArray(), Origin = origin };
+            return new ChunkData { V = V, N = N, UV = UV, UV2 = UV2, Alb = alb, Mask = msk, Glow = glw, I = I.ToArray(), Origin = origin };
         }
     }
 }

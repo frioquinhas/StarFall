@@ -13,7 +13,7 @@ namespace Starfall.Gen
     {
         static Color32 C(float r, float g, float b, float a = 255) => new Color32((byte)Mathf.Clamp(r, 0, 255), (byte)Mathf.Clamp(g, 0, 255), (byte)Mathf.Clamp(b, 0, 255), (byte)Mathf.Clamp(a, 0, 255));
 
-        static Vector3 Ramp((float t, Vector3 c)[] stops, float t)
+        internal static Vector3 Ramp((float t, Vector3 c)[] stops, float t)
         {
             t = Mathf.Clamp01(t);
             for (int i = 1; i < stops.Length; i++)
@@ -22,7 +22,7 @@ namespace Starfall.Gen
         }
         static (float, Vector3) S(float t, float r, float g, float b) => (t, new Vector3(r, g, b));
 
-        static (float, Vector3)[] Palette(PlanetType t) => t switch
+        internal static (float, Vector3)[] Palette(PlanetType t) => t switch
         {
             PlanetType.Oceanico => new[] { S(0, 8, 30, 70), S(.55f, 25, 90, 150), S(.62f, 60, 160, 180), S(.64f, 220, 205, 150), S(.72f, 70, 140, 70), S(1, 240, 240, 240) },
             PlanetType.Verdejante => new[] { S(0, 10, 40, 90), S(.47f, 30, 100, 160), S(.5f, 200, 190, 130), S(.56f, 70, 140, 60), S(.75f, 40, 90, 40), S(.85f, 120, 100, 80), S(1, 250, 250, 250) },
