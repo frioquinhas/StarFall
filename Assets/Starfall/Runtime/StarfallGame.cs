@@ -18,6 +18,8 @@ namespace Starfall
     {
         public static StarfallGame Instance { get; private set; }
         public static string PlayerName = "Pirata";
+        /// <summary>True while a game panel (inventory, lore) owns the mouse: input is blocked and the cursor stays free.</summary>
+        public static bool OverlayOpen;
 
         NetworkManager nm; UnityTransport utp; Universe universe; Hud hud;
         GameObject piratePrefab, shipPrefab, universePrefab;
@@ -186,8 +188,8 @@ namespace Starfall
         {
             if (hud == null) return;
             if (inGame && Input.GetKeyDown(KeyCode.Escape)) SetPaused(!paused);
-            GameInput.Blocked = !inGame || paused;
-            if (inGame && !paused && Cursor.lockState != CursorLockMode.Locked && Input.GetMouseButtonDown(0)) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
+            GameInput.Blocked = !inGame || paused || OverlayOpen;
+            if (inGame && !paused && !OverlayOpen && Cursor.lockState != CursorLockMode.Locked && Input.GetMouseButtonDown(0)) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
         }
 
         // ---------- server ----------

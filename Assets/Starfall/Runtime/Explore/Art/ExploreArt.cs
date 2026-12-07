@@ -1,0 +1,323 @@
+// Procedural textures, meshes and materials for planet exploration: weathered stone with normal maps,
+// planked wood, brass, bone and glowing ether crystal. Cached per planet type so streaming stays cheap.
+// If a prefab with the same name exists under Resources/Starfall/Explore/, builders use it instead,
+// so hand-made or Blender models can replace any procedural piece without code changes.
+using System.Collections.Generic;
+using Starfall.Core;
+using Starfall.Gen;
+using UnityEngine;
+using UnityEngine.Rendering.HighDefinition;
+
+namespace Starfall.Explore
+{
+    public static class ExploreArt
+    {
+        static readonly Dictionary<string, Material> mats = new();
+        static readonly Dictionary<string, Mesh> meshes = new();
+        static readonly Dictionary<string, GameObject> prefabs = new();
+        static Noise noise;
+        static Noise N => noise ??= new Noise(new Rng(0xE7A11u));
+
+        /// <summary>An artist-made replacement for a procedural piece, if one ships in Resources.</summary>
+        public static GameObject Prefab(string name)
+        {
+            if (prefabs.TryGetValue(name, out var go)) return go;
+            go = Resources.Load<GameObject>("Starfall/Explore/" + name);
+            prefabs[name] = go;
+            return go;
+        }
+
+        // ---------------- textures ----------------
+        static Texture2D Tex(int size, bool srgb, System.Func<float, float, Color> f)
+        {
+            var px = new Color32[size * size];
+            for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) px[y * size + x] = f(x / (float)size, y / (float)size);
+            var t = new Texture2D(size, size, TextureFormat.RGBA32, true, !srgb) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 8 };
+            t.SetPixels32(px); t.Apply(true, true);
+            return t;
+        }
+
+        // tileable fbm: sample on a torus so u and v wrap
+        static float TF(float u, float v, float scale, int oct = 5, float seed = 0)
+        {
+            float a = u * Mathf.PI * 2, b = v * Mathf.PI * 2, R = scale / (Mathf.PI * 2);
+            return N.Fbm(Mathf.Cos(a) * R + seed, Mathf.Sin(a) * R + Mathf.Cos(b) * R, Mathf.Sin(b) * R + seed * .7f, oct);
+        }
+
+        static Texture2D NormalFrom(System.Func<float, float, float> h, int size, float strength)
+        {
+            float e = 1f / size;
+            return Tex(size, false, (u, v) =>
+            {
+                float dx = (h(u + e, v) - h(u - e, v)) * strength, dy = (h(u, v + e) - h(u, v - e)) * strength;
+                var n = new Vector3(-dx, -dy, 1).normalized;
+                return new Color(n.x * .5f + .5f, n.y * .5f + .5f, n.z * .5f + .5f, 1);
+            });
+        }
+
+        static Material Build(string key, System.Func<Material> make) { if (!mats.TryGetValue(key, out var m) || !m) { m = make(); mats[key] = m; } return m; }
+
+        static void Normal(Material m, Texture2D nrm, float scale = 1f)
+        {
+            m.SetTexture("_NormalMap", nrm); m.SetFloat("_NormalScale", scale);
+            HDMaterial.ValidateMaterial(m);
+        }
+
+        public static Color StoneTint(PlanetType t) => t switch
+        {
+            PlanetType.Desertico => new Color(.86f, .7f, .52f),
+            PlanetType.Gelado => new Color(.72f, .78f, .84f),
+            PlanetType.Vulcanico => new Color(.36f, .3f, .3f),
+            PlanetType.Exotico => new Color(.78f, .66f, .82f),
+            PlanetType.Oceanico => new Color(.66f, .72f, .68f),
+            PlanetType.Rochoso => new Color(.55f, .52f, .5f),
+            _ => new Color(.7f, .68f, .58f),
+        };
+
+        public static Material Stone(PlanetType t) => Build("stone" + t, () =>
+        {
+            var tint = StoneTint(t);
+            float H(float u, float v) { float c = TF(u, v, 6, 5); float crack = Mathf.Abs(TF(u, v, 3, 3, 9)); return c * .6f + Mathf.SmoothStep(0, .08f, crack) * .4f; }
+            var alb = Tex(256, true, (u, v) =>
+            {
+                float n = TF(u, v, 8, 5), crack = Mathf.Abs(TF(u, v, 3, 3, 9)), moss = TF(u, v, 4, 3, 21);
+                var c = tint * (.78f + n * .35f);
+                c = Color.Lerp(c * .45f, c, Mathf.SmoothStep(0, .08f, crack));          // dark cracks
+                if (t is PlanetType.Verdejante or PlanetType.Oceanico) c = Color.Lerp(c, new Color(.28f, .4f, .2f), Mathf.Clamp01(moss * 2.5f - .3f) * .6f);
+                if (t == PlanetType.Gelado) c = Color.Lerp(c, Color.white, Mathf.Clamp01(moss * 3f - .2f) * .7f);
+                c.a = 1; return c;
+            });
+            var mask = Tex(128, false, (u, v) => { float n = TF(u, v, 8, 4); return new Color(0, .75f + n * .25f, 0, .18f + n * .12f); });
+            var m = Mats.Lit(Color.white, .3f, 0, alb); Mats.SetMask(m, mask); Normal(m, NormalFrom(H, 256, 4f), 1.2f);
+            return m;
+        });
+
+        public static Material Wood() => Build("wood", () =>
+        {
+            float H(float u, float v) { float plank = Mathf.Repeat(v * 6, 1); float seam = Mathf.SmoothStep(0, .04f, plank) * Mathf.SmoothStep(1, .96f, plank); return seam * .7f + TF(u * 4, v, 10, 3) * .3f; }
+            var alb = Tex(256, true, (u, v) =>
+            {
+                float plank = Mathf.Floor(v * 6), grain = Mathf.Sin((u * 40 + TF(u, v, 6, 3) * 8) + plank * 7) * .5f + .5f;
+                var c = Color.Lerp(new Color(.32f, .19f, .1f), new Color(.52f, .33f, .18f), grain * .6f + (plank % 2) * .15f);
+                float pv = Mathf.Repeat(v * 6, 1); if (pv < .04f || pv > .96f) c *= .45f;
+                c.a = 1; return c;
+            });
+            var m = Mats.Lit(Color.white, .22f, 0, alb); Normal(m, NormalFrom(H, 256, 3f));
+            return m;
+        });
+
+        public static Material Brass() => Build("brass", () =>
+        {
+            var alb = Tex(128, true, (u, v) => { float n = TF(u, v, 10, 4); var c = Color.Lerp(new Color(.55f, .38f, .16f), new Color(.92f, .7f, .34f), .55f + n * .5f); c.a = 1; return c; });
+            var mask = Tex(128, false, (u, v) => { float n = TF(u, v, 10, 4, 3); return new Color(1, 1, 0, .55f + n * .3f); });
+            var m = Mats.Lit(Color.white, .6f, 1, alb); Mats.SetMask(m, mask);
+            return m;
+        });
+
+        public static Material Metal(Color c, float rust) => Build($"metal{c}{rust}", () =>
+        {
+            var alb = Tex(128, true, (u, v) => { float n = TF(u, v, 8, 4), r = Mathf.Clamp01(TF(u, v, 5, 3, 13) * 3 + rust - .5f); var col = Color.Lerp(c * (.85f + n * .3f), new Color(.45f, .22f, .1f), r); col.a = 1; return col; });
+            var mask = Tex(128, false, (u, v) => { float r = Mathf.Clamp01(TF(u, v, 5, 3, 13) * 3 + rust - .5f); return new Color(1 - r, 1, 0, .5f - r * .4f); });
+            var m = Mats.Lit(Color.white, .5f, 1, alb); Mats.SetMask(m, mask);
+            return m;
+        });
+
+        public static Material Bone() => Build("bone", () =>
+        {
+            float H(float u, float v) => TF(u, v, 12, 5);
+            var alb = Tex(128, true, (u, v) => { float n = TF(u, v, 12, 5); var c = Color.Lerp(new Color(.72f, .66f, .52f), new Color(.95f, .92f, .82f), .6f + n * .5f); c.a = 1; return c; });
+            var m = Mats.Lit(Color.white, .35f, 0, alb); Normal(m, NormalFrom(H, 128, 3f));
+            return m;
+        });
+
+        public static Material Dirt(PlanetType t) => Build("dirt" + t, () =>
+        {
+            var tint = StoneTint(t) * .6f;
+            var alb = Tex(128, true, (u, v) => { float n = TF(u, v, 14, 5); var c = tint * (.7f + n * .5f); c.a = 1; return c; });
+            return Mats.Lit(Color.white, .08f, 0, alb);
+        });
+
+        public static Material Cloth(Color c) => Build($"cloth{c}", () =>
+        {
+            var m = Mats.Lit(Color.white, .15f, 0, TextureGen.Sail(c, new Color(.1f, .08f, .06f)));
+            m.SetFloat("_DoubleSidedEnable", 1); HDMaterial.ValidateMaterial(m);
+            return m;
+        });
+
+        public static Material Plain(Color c, float smooth = .3f, float metal = 0) => Build($"plain{c}{smooth}{metal}", () => Mats.Lit(c, smooth, metal));
+
+        /// <summary>Lit surface that also glows: crystals, glyphs, eggs, lanterns.</summary>
+        public static Material Glowing(Color baseCol, Color glow, float power) => Build($"glow{baseCol}{glow}{power}", () =>
+        {
+            var m = Mats.Lit(baseCol, .85f, 0); Mats.SetEmissive(m, glow * power); return m;
+        });
+
+        public static Material Additive(Color hdr) => Build($"add{hdr}", () => Mats.Glow(hdr, TextureGen.Radial(new Color(1, 1, 1, 1), new Color(1, 1, 1, .35f), .25f)));
+
+        public static Material Glyphs(Color glow) => Build($"glyphs{glow}", () =>
+        {
+            var r = new Rng(77);
+            var cells = new bool[16 * 32]; for (int i = 0; i < cells.Length; i++) cells[i] = r.Chance(.35f);
+            var em = Tex(128, true, (u, v) =>
+            {
+                int cx = (int)(u * 16), cy = (int)(v * 32); float fx = u * 16 - cx, fy = v * 32 - cy;
+                bool on = cells[(cy % 32) * 16 + cx % 16] && fx > .15f && fx < .85f && fy > .2f && fy < .8f && (cx % 4 != 3);
+                return on ? Color.white : Color.black;
+            });
+            var m = Stone(PlanetType.Rochoso);
+            var mm = new Material(m); Mats.SetEmissive(mm, glow * 2.2f, em);
+            return mm;
+        });
+
+        // ---------------- meshes ----------------
+        static Mesh Cached(string key, System.Func<Mesh> make) { if (!meshes.TryGetValue(key, out var m) || !m) { m = make(); meshes[key] = m; } return m; }
+
+        /// <summary>Noise-displaced rock of unit size; variant picks one of several shapes.</summary>
+        public static Mesh Rock(int variant, float rough = .35f) => Cached($"rock{variant}{rough}", () =>
+        {
+            var m = MeshGen.Sphere(.5f, 22, 14); var v = m.vertices; var nz = new Noise(new Rng((uint)(variant * 7919 + 3)));
+            for (int i = 0; i < v.Length; i++)
+            {
+                var d = v[i].normalized;
+                float k = 1 + nz.Fbm(d.x * 1.6f + variant, d.y * 1.6f, d.z * 1.6f, 4) * rough * 2;
+                float flat = d.y < -.3f ? Mathf.Lerp(1, .55f, (-.3f - d.y) / .7f) : 1;   // flat bottoms sit on the ground
+                v[i] = new Vector3(d.x * k, d.y * k * flat, d.z * k) * .5f;
+            }
+            m.vertices = v; m.RecalculateNormals(); m.RecalculateTangents(); m.RecalculateBounds();
+            return m;
+        });
+
+        /// <summary>A chipped, bevelled block of unit size (centre at the base).</summary>
+        public static Mesh Block(int variant, float chip = .06f) => Cached($"block{variant}{chip}", () =>
+        {
+            var m = MeshGen.Sphere(1, 24, 16); var v = m.vertices; var nz = new Noise(new Rng((uint)(variant * 131 + 11)));
+            for (int i = 0; i < v.Length; i++)
+            {
+                var d = v[i].normalized;
+                float mx = Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.y), Mathf.Abs(d.z));
+                var cube = d / mx; var p = Vector3.Lerp(cube, d, .12f);   // slightly rounded edges
+                float c = nz.Fbm(p.x * 3 + variant, p.y * 3, p.z * 3, 3) * chip;
+                p *= 1 + c;
+                v[i] = new Vector3(p.x * .5f, p.y * .5f + .5f, p.z * .5f);
+            }
+            m.vertices = v; m.RecalculateNormals(); m.RecalculateTangents(); m.RecalculateBounds();
+            return m;
+        });
+
+        /// <summary>Fluted column, height 1, radius .5, base at 0. broken jags the top.</summary>
+        public static Mesh Column(bool broken, int variant) => Cached($"col{broken}{variant}", () =>
+        {
+            var b = new MeshBuilder(); var r = new Rng((uint)variant + 5);
+            const int seg = 32, rows = 12;
+            var jag = new float[seg + 1]; for (int i = 0; i <= seg; i++) jag[i] = broken ? r.Range(.75f, 1f) : 1f; jag[seg] = jag[0];
+            b.Grid(seg, rows, (u, v) =>
+            {
+                float a = u * Mathf.PI * 2, flute = 1 - .06f * Mathf.Pow(Mathf.Abs(Mathf.Sin(a * 8)), .5f);
+                float taper = 1 - v * .12f, h = v * jag[Mathf.RoundToInt(u * seg)];
+                return new Vector3(Mathf.Cos(a) * .5f * flute * taper, h, Mathf.Sin(a) * .5f * flute * taper);
+            }, (u, v) => new Vector2(u * 3, v * 4));
+            return b.ToMesh("column", true);
+        });
+
+        /// <summary>Half dome open toward -Z, unit radius, base at 0. Seen from inside and outside.</summary>
+        public static Mesh Shell(int variant) => Cached($"shell{variant}", () =>
+        {
+            var b = new MeshBuilder(); var nz = new Noise(new Rng((uint)variant + 99));
+            b.Grid(40, 18, (u, v) =>
+            {
+                float th = Mathf.Lerp(-.25f, Mathf.PI + .25f, u), ph = v * Mathf.PI * .5f;
+                var d = new Vector3(Mathf.Cos(th) * Mathf.Cos(ph), Mathf.Sin(ph), Mathf.Sin(th) * Mathf.Cos(ph));
+                float k = 1 + nz.Fbm(d.x * 2, d.y * 2, d.z * 2, 4) * .35f;
+                return d * k;
+            }, (u, v) => new Vector2(u * 6, v * 3));
+            // close the back to make it a cave: far wall is the arc itself (open front faces -Z)
+            return b.ToMesh("shell", true);
+        });
+
+        public static Mesh HullPiece(int variant) => Cached($"hull{variant}", () =>
+        {
+            // a broken half-barrel of planks: x across, z along, open at both ends, jagged rim
+            var b = new MeshBuilder(); var r = new Rng((uint)variant * 17 + 1);
+            var rim = new float[25]; for (int i = 0; i < rim.Length; i++) rim[i] = r.Range(.82f, 1f);
+            b.Grid(24, 10, (u, v) =>
+            {
+                float a = Mathf.Lerp(Mathf.PI * .05f, Mathf.PI * .95f, u);
+                float len = v * rim[Mathf.RoundToInt(u * 24)];
+                float belly = 1 - Mathf.Pow(len * 2 - 1, 2) * .25f;
+                return new Vector3(Mathf.Cos(a) * .5f * belly, -Mathf.Sin(a) * .5f * belly + .5f, len - .5f);
+            }, (u, v) => new Vector2(v * 2, u * 2));
+            return b.ToMesh("hull", true);
+        });
+
+        /// <summary>Open-sided hide tent: a sagging cone of unit size with a door gap toward -Z.</summary>
+        public static Mesh Tent() => Cached("tent", () =>
+        {
+            var b = new MeshBuilder();
+            b.Grid(24, 6, (u, v) =>
+            {
+                float a = Mathf.Lerp(-Mathf.PI * .5f + .45f, Mathf.PI * 1.5f - .45f, u);
+                float rr = (1 - v) * .5f * (1 + Mathf.Sin(u * 50) * .02f), sag = Mathf.Sin(v * Mathf.PI) * .06f;
+                return new Vector3(Mathf.Cos(a) * (rr - sag), v, Mathf.Sin(a) * (rr - sag));
+            }, (u, v) => new Vector2(u * 3, v * 2));
+            int count = b.V.Count, tris = b.I.Count;
+            for (int k = 0; k < count; k++) { b.V.Add(b.V[k]); b.UV.Add(b.UV[k]); }
+            for (int k = 0; k < tris; k += 3) { b.I.Add(b.I[k] + count); b.I.Add(b.I[k + 2] + count); b.I.Add(b.I[k + 1] + count); }
+            return b.ToMesh("tent", true);
+        });
+
+        public static Mesh Crystal() => Cached("crystal", () => MeshGen.Cylinder(.02f, .5f, 1f, 6));
+        public static Mesh Sphere() => Cached("sph", () => MeshGen.Sphere(.5f, 24, 16));
+        public static Mesh Cyl() => Cached("cyl", () => MeshGen.Cylinder(.5f, .5f, 1f, 16));
+        public static Mesh Box() => Cached("box", () => MeshGen.Box(Vector3.one));
+        public static Mesh Arc(float arc) => Cached($"arc{arc}", () => MeshGen.TorusArc(1f, .12f, 10, 28, arc));
+        public static Mesh Sail() => Cached("sail", () => MeshGen.Sail(1, 1, .15f));
+        public static Mesh Quad() => Cached("quad", () => MeshGen.Quad(1));
+
+        // ---------------- helpers ----------------
+        public static Transform Part(Transform parent, Mesh mesh, Material mat, Vector3 pos, Quaternion rot, Vector3 scale, bool shadows = true)
+        {
+            var go = new GameObject(mesh ? mesh.name : "parte"); var t = go.transform; t.SetParent(parent, false);
+            t.localPosition = pos; t.localRotation = rot; t.localScale = scale;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = mat;
+            mr.shadowCastingMode = shadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+            return t;
+        }
+
+        public static Light PointLight(Transform parent, Vector3 pos, Color c, float lumen, float range)
+        {
+            var go = new GameObject("Luz"); go.transform.SetParent(parent, false); go.transform.localPosition = pos;
+            var l = go.AddComponent<Light>(); l.type = LightType.Point; l.color = c; l.range = range; l.intensity = lumen; l.shadows = LightShadows.None;
+            if (!go.TryGetComponent<HDAdditionalLightData>(out _)) go.AddComponent<HDAdditionalLightData>();
+            return l;
+        }
+
+        public static Transform Glint(Transform parent, Vector3 pos, Color c, float size)
+        {
+            var t = Part(parent, Quad(), Additive(c), pos, Quaternion.identity, Vector3.one * size, false);
+            t.gameObject.AddComponent<Billboard>();
+            return t;
+        }
+    }
+
+    /// <summary>Turns a quad to face the camera and gently pulses it.</summary>
+    public sealed class Billboard : MonoBehaviour
+    {
+        public float Pulse = .25f; Vector3 baseScale; float phase;
+        void Awake() { baseScale = transform.localScale; phase = Random.value * 6.28f; }
+        void LateUpdate()
+        {
+            var cam = Camera.main; if (!cam) return;
+            transform.rotation = Quaternion.LookRotation(transform.position - cam.transform.position, cam.transform.up);
+            transform.localScale = baseScale * (1 + Mathf.Sin(Time.time * 3 + phase) * Pulse);
+        }
+    }
+
+    /// <summary>Lantern and campfire flicker.</summary>
+    public sealed class Flicker : MonoBehaviour
+    {
+        Light l; float baseI, seed;
+        void Awake() { l = GetComponent<Light>(); baseI = l ? l.intensity : 0; seed = Random.value * 100; }
+        void Update() { if (l) l.intensity = baseI * (.82f + Mathf.PerlinNoise(seed, Time.time * 6) * .36f); }
+    }
+}
