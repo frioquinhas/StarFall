@@ -44,7 +44,7 @@ namespace Starfall.Ship
                         if (s == b.From || s.Model == null || !s.IsSpawned) continue;
                         if ((s.transform.position - b.Pos).sqrMagnitude > (s.Model.Radius + 5) * (s.Model.Radius + 5)) continue;
                         if (!ShipBuilder.InsideHull(s.Model, s.transform.InverseTransformPoint(b.Pos), .4f)) continue;
-                        s.ApplyHitServer(b.From, b.Shooter, b.Pos, ShipNet.BallDamage * GunnerBonus(b.Shooter));
+                        s.ApplyHitServer(b.From, b.Shooter, b.Pos, ShipNet.BallDamage * GunnerBonus(b.Shooter) * Starfall.Gameplay.Shipyard.ShipyardServer.DamageMul(b.From));
                         done = true; break;
                     }
                     if (!done && U != null && U.Ready)

@@ -33,7 +33,7 @@ namespace Starfall.Gameplay.Screens
         readonly Dictionary<string, int> synced = new();   // server: wallet value the client is known to hold
         bool rewardsHooked;
         float lastServerTick;
-        static readonly string[] Tabs = { "Missões", "Quadro", "Encontro", "Tripulação", "Capitão", "Mercado", "Rumores" };
+        static readonly string[] Tabs = { "Missões", "Quadro", "Encontro", "Tripulação", "Capitão", "Mercado", "Estaleiro", "Rumores" };
         readonly Dictionary<string, string> portOf = new();   // server: player -> market location id they are docked at
         GUIStyle title, body, small, button, box;
         CustomMessagingManager registeredOn;
@@ -139,6 +139,7 @@ namespace Starfall.Gameplay.Screens
                     if (Progression.CaptainServer.Instance && int.TryParse(a[1], out int t) && t >= 0 && t < Progression.CaptainRules.TalentCount)
                         Progression.CaptainServer.Instance.Spend(sender, (Progression.Talent)t);
                     break;
+                case "fit" when a.Length > 1: Fit(sender, a[1]); break;
             }
             Reply(sender, BuildView(sender));
         }
@@ -230,6 +231,16 @@ namespace Starfall.Gameplay.Screens
             if (cost > cash) { GameplayServer.Notify(player, $"Faltam {cost - cash} dobrões."); return; }
             qs.Wallet[player] = cash - cost;
             Grant(player, $"stack\u001f{item}\u001f{n}");
+        }
+
+        void Fit(ulong sender, string fittingText)
+        {
+            var yard = Shipyard.ShipyardServer.Instance;
+            string player = GameplayServer.PlayerId(sender);
+            if (!yard || !int.TryParse(fittingText, out int f) || f < 0 || f >= Shipyard.YardRules.FittingCount) return;
+            if (!portOf.TryGetValue(player, out var port)) { GameplayServer.Notify(player, "Só num porto ou estação."); return; }
+            var loc = QuestServer.Instance.Context.Find(port);
+            if (loc != null) yard.Buy(sender, (Shipyard.Fitting)f, port, loc.Controller);
         }
 
         void Sold(ulong sender, string itemText, string countText)
@@ -349,6 +360,25 @@ namespace Starfall.Gameplay.Screens
                     }
                 }
             }
+            if (Shipyard.ShipyardServer.Instance)
+            {
+                var ys = Shipyard.ShipyardServer.Instance.Of(player);
+                List<Shipyard.Fitting> offered = null;
+                if (portOf.TryGetValue(player, out var yardPort) && qs.Context.Find(yardPort) is { } yl)
+                {
+                    offered = Shipyard.YardRules.Offers(qs.Context.UniverseSeed, yardPort, yl.Controller);
+                    Line(sb, "W", yl.Name, FactionRules.Get(yl.Controller).Label);
+                }
+                for (int i = 0; i < Shipyard.YardRules.FittingCount; i++)
+                {
+                    var f = (Shipyard.Fitting)i;
+                    int lv = ys.Level(f), nextLv = lv + 1;
+                    bool sold = offered != null && offered.Contains(f) && nextLv <= Shipyard.YardRules.MaxLevel;
+                    string need = nextLv > Shipyard.YardRules.MaxLevel ? "máximo" : $"nível {nextLv}: {Shipyard.YardRules.Cost(f, nextLv)} moedas, capitão {Shipyard.YardRules.CaptainLevelFor(nextLv)}+";
+                    Line(sb, "Y", i.ToString(), Shipyard.YardRules.Label(f), lv.ToString(),
+                        (lv > 0 ? Shipyard.YardRules.Describe(f, lv) : "Sem esta melhoria") + " · " + need, sold ? "1" : "0");
+                }
+            }
             if (TalkServer.Instance)
                 foreach (var rumour in TalkServer.Instance.Rumours(3, NetworkManager.Singleton.ServerTime.Time)) Line(sb, "U", rumour);
             return sb.ToString();
@@ -407,11 +437,11 @@ namespace Starfall.Gameplay.Screens
             tab = GUILayout.Toolbar(tab, Tabs, button);
             GUILayout.Space(8);
             scroll = GUILayout.BeginScrollView(scroll);
-            string want = tab switch { 0 => "A", 1 => "B", 2 => "E", 3 => "C", 4 => "L", 5 => "M", _ => "U" };
+            string want = tab switch { 0 => "A", 1 => "B", 2 => "E", 3 => "C", 4 => "L", 5 => "M", 6 => "Y", _ => "U" };
             int shown = 0;
             foreach (var r in rows)
             {
-                if (r[0] != want && !(tab == 3 && r[0] == "R") && !(tab == 4 && r[0] == "T") && !(tab == 5 && r[0] == "N")) continue;
+                if (r[0] != want && !(tab == 3 && r[0] == "R") && !(tab == 4 && r[0] == "T") && !(tab == 5 && r[0] == "N") && !(tab == 6 && r[0] == "W")) continue;
                 shown++;
                 GUILayout.BeginVertical(GUI.skin.box);
                 switch (r[0])
@@ -460,6 +490,16 @@ namespace Starfall.Gameplay.Screens
                     case "M":
                         DrawMarketRow(r);
                         break;
+                    case "W":
+                        GUILayout.Label($"Estaleiro de {r[1]} ({r[2]})", body);
+                        break;
+                    case "Y":
+                        GUILayout.BeginHorizontal();
+                        GUILayout.Label($"{r[2]}  {r[3]}/5", body, GUILayout.Width(260));
+                        GUILayout.Label(r[4], small);
+                        if (r[5] == "1" && GUILayout.Button("Instalar", button, GUILayout.Width(100))) Send("fit\u001f" + r[1]);
+                        GUILayout.EndHorizontal();
+                        break;
                     case "U":
                         GUILayout.Label("“" + r[1] + "”", body);
                         break;
@@ -470,7 +510,7 @@ namespace Starfall.Gameplay.Screens
                 GUILayout.Label(tab switch
                 {
                     0 => "Nenhuma missão ativa. Vê o quadro.", 1 => "O quadro está vazio. Volta amanhã.", 2 => "Nada à vista. O espaço está calmo.",
-                    3 => "Sem tripulação. Procura marinheiros num porto ou estação.", 4 => "A carregar...", 5 => "Aproxima-te de um porto ou estação para negociar.", _ => "Ninguém fala de nada."
+                    3 => "Sem tripulação. Procura marinheiros num porto ou estação.", 4 => "A carregar...", 5 => "Aproxima-te de um porto ou estação para negociar.", 6 => "A carregar...", _ => "Ninguém fala de nada."
                 }, small);
             GUILayout.EndScrollView();
             GUILayout.Label("L ou Esc para fechar", small);
