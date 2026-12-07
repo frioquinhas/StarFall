@@ -21,7 +21,14 @@ namespace Starfall.Explore
             if (lib)
             {
                 v.blade = lib.transform;
-                var grip = FindDeep(lib.transform, "Grip"); if (grip) lib.transform.localPosition = -grip.localPosition;
+                var grip = FindDeep(lib.transform, "Grip"); var tip = FindDeep(lib.transform, "Tip");
+                if (grip && tip)
+                {
+                    // blade along +Z whatever axis the Blender export used
+                    var blade = v.holder.InverseTransformDirection(tip.position - grip.position);
+                    if (blade.sqrMagnitude > 1e-6f) lib.transform.localRotation = Quaternion.FromToRotation(blade.normalized, Vector3.forward) * lib.transform.localRotation;
+                }
+                if (grip) lib.transform.localPosition += v.holder.InverseTransformPoint(lib.transform.position) - v.holder.InverseTransformPoint(grip.position);
             }
             else v.blade = BuildBlade(v.holder);
             v.trailMat = new Material(ExploreArt.Additive(new Color(.75f, .85f, 1f) * .6f));
