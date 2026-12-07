@@ -29,7 +29,7 @@ namespace Starfall.Gameplay.Quests
         public readonly List<Quest> Quests = new();             // in order
     }
 
-    public sealed class SideStories
+    public sealed partial class SideStories
     {
         readonly WorldContext ctx;
         readonly List<SideChain> chains = new();
@@ -43,6 +43,7 @@ namespace Starfall.Gameplay.Quests
             this.ctx = ctx;
             r = Rng.Stream(ctx.UniverseSeed, "side-stories");
             Cook(); Cartographer(); GhostShip(); Orphans(); Tournament(); Library(); Inquisitor(); Leviathan();
+            RumWar(); Lighthouse(); AdmiralsDaughter(); NebulaRace(); Miners(); BlackMarket(); HunterOfHunters(); LastAnchor();
         }
 
         /// <summary>The next quest of every unlocked chain the player has not finished, as fresh copies.</summary>
