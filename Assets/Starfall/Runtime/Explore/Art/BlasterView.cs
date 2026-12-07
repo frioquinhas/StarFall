@@ -115,7 +115,7 @@ namespace Starfall.Explore
                 if (ch.RightHand != null && gun != null)
                 {
                     // orient from the visible model (it may face differently from the network root), then sit in the hand
-                    var basis = ch.transform.rotation * Quaternion.Inverse(owner.rotation);
+                    var basis = ch.transform.rotation * Quaternion.Inverse(this.owner.rotation);
                     holder.rotation = basis * holder.rotation;
                     holder.position = ch.RightHand.position - holder.forward * recoil * .06f;
                 }
