@@ -10,6 +10,7 @@ namespace Starfall.Gameplay.Quests
     public sealed class WorldFact
     {
         public string Id;
+        public long Seq;             // increasing number, survives pruning
         public string Kind;          // e.g. "npc.dead", "convoy.lost", "colony.freed", "treasure.taken", "story.ending"
         public string Subject;       // what it is about (npc id, location id, faction)
         public string Data;          // optional extra
@@ -36,14 +37,15 @@ namespace Starfall.Gameplay.Quests
     {
         readonly List<WorldFact> facts = new();
         readonly Dictionary<string, List<WorldFact>> byKind = new();
-        int counter;
+        long seq;
 
         public event Action<WorldFact> Added;
         public IReadOnlyList<WorldFact> All => facts;
 
         public WorldFact Add(string kind, string subject, double at, string causedBy = null, string data = null)
         {
-            var f = new WorldFact { Id = $"fact:{facts.Count}:{counter++}", Kind = kind, Subject = subject, At = at, CausedBy = causedBy, Data = data };
+            seq++;
+            var f = new WorldFact { Id = "fact:" + seq, Seq = seq, Kind = kind, Subject = subject, At = at, CausedBy = causedBy, Data = data };
             facts.Add(f);
             if (!byKind.TryGetValue(kind, out var list)) byKind[kind] = list = new List<WorldFact>();
             list.Add(f);
@@ -59,10 +61,21 @@ namespace Starfall.Gameplay.Quests
             return false;
         }
 
+        public long LastSeq => seq;
+
+        /// <summary>Drops facts that no longer matter (old simulation noise), keeping the store small on long-running servers.</summary>
+        public int Prune(Predicate<WorldFact> drop)
+        {
+            int n = facts.RemoveAll(drop);
+            if (n > 0) foreach (var l in byKind.Values) l.RemoveAll(drop);
+            return n;
+        }
+
         public void Import(IEnumerable<WorldFact> list)
         {
             foreach (var f in list)
             {
+                if (f.Seq > seq) seq = f.Seq;
                 facts.Add(f);
                 if (!byKind.TryGetValue(f.Kind, out var l)) byKind[f.Kind] = l = new List<WorldFact>();
                 l.Add(f);

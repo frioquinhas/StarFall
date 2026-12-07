@@ -20,10 +20,14 @@ namespace Starfall.Gameplay.Quests
 
         static void FromFacts(WorldContext ctx, FactStore facts, double now, List<Tension> list)
         {
-            foreach (var f in facts.All)
+            const double window = 3 * ReputationBook.SecondsPerGameDay;
+            var all = facts.All;
+            for (int i = all.Count - 1; i >= 0; i--)
             {
-                // recent facts weigh more; anything older than ~3 game days fades
-                float fresh = (float)System.Math.Max(0.2, 1.0 - (now - f.At) / (3 * ReputationBook.SecondsPerGameDay));
+                var f = all[i];
+                if (now - f.At > window) break;   // facts are stored in time order; older ones have faded
+                // recent facts weigh more
+                float fresh = (float)System.Math.Max(0.2, 1.0 - (now - f.At) / window);
                 switch (f.Kind)
                 {
                     case FactKinds.ConvoyLost:
@@ -45,11 +49,37 @@ namespace Starfall.Gameplay.Quests
                         if (TryFaction(f.Data, out var oppressor))
                             list.Add(new Tension { Kind = TensionKind.Revenge, Party = oppressor, Opponent = Faction.Livre, LocationId = f.Subject, Weight = 2f * fresh, SourceFactId = f.Id });
                         break;
-                    case FactKinds.StoryEnding:
-                        StoryEndingTensions(ctx, f, list);
+                    case Galaxy.SimFacts.ConvoyLaunched:
+                    {
+                        var parts = (f.Data ?? "").Split('|');
+                        if (parts.Length == 2 && System.Enum.TryParse(parts[1], out Faction owner2))
+                            list.Add(new Tension { Kind = TensionKind.RichRoute, Party = Faction.Irmandade, Opponent = owner2, LocationId = f.Subject, Weight = 1.8f * fresh, SourceFactId = f.Id });
+                        break;
+                    }
+                    case Galaxy.SimFacts.TerritoryChanged:
+                    {
+                        var parts = (f.Data ?? "").Split('>');
+                        if (parts.Length == 2 && System.Enum.TryParse(parts[0], out Faction old) && System.Enum.TryParse(parts[1], out Faction now2))
+                        {
+                            bool conquest = old == Faction.Livre && (now2 == Faction.Coroa || now2 == Faction.Companhia);
+                            list.Add(new Tension { Kind = conquest ? TensionKind.Oppression : TensionKind.Revenge, Party = old, Opponent = now2, LocationId = f.Subject, Weight = 2f * fresh, SourceFactId = f.Id });
+                        }
+                        break;
+                    }
+                    case Galaxy.SimFacts.Skirmish:
+                    {
+                        var parts = (f.Data ?? "").Split('>');
+                        if (parts.Length == 2 && System.Enum.TryParse(parts[1], out Faction defender) && System.Enum.TryParse(parts[0], out Faction attacker))
+                            list.Add(new Tension { Kind = TensionKind.Prisoner, Party = defender, Opponent = attacker, LocationId = f.Subject, Weight = 1.2f * fresh, SourceFactId = f.Id });
+                        break;
+                    }
+                    case Galaxy.SimFacts.MonsterAttack:
+                        list.Add(new Tension { Kind = TensionKind.MonsterThreat, Party = Faction.Livre, Opponent = Faction.Livre, LocationId = f.Subject, Weight = 2.2f * fresh, SourceFactId = f.Id });
                         break;
                 }
             }
+            // the ending never fades
+            foreach (var f in facts.OfKind(FactKinds.StoryEnding)) StoryEndingTensions(ctx, f, list);
         }
 
         static void StoryEndingTensions(WorldContext ctx, WorldFact f, List<Tension> list)
