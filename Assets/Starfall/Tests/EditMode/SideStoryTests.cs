@@ -25,10 +25,10 @@ namespace Starfall.Tests
         }
 
         [Test]
-        public void EightChainsOfThreeWithFilledText()
+        public void SixteenChainsOfThreeWithFilledText()
         {
             var side = new SideStories(World());
-            Assert.AreEqual(8, side.Chains.Count);
+            Assert.AreEqual(16, side.Chains.Count);
             foreach (var c in side.Chains)
             {
                 Assert.GreaterOrEqual(c.Quests.Count, 3, c.Id);

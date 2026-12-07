@@ -257,6 +257,7 @@ namespace Starfall.Gameplay.Screens
             { "bribe", "Subornar" }, { "surrender", "Entregar-me" }, { "flee", "Fugir" }, { "fight", "Lutar" }, { "buy", "Comprar" },
             { "report", "Denunciar" }, { "through", "Atravessar" }, { "around", "Contornar" }, { "follow", "Seguir" }, { "hunt", "Caçar" },
             { "sellout", "Vender-me" }, { "alliance", "Aliança" }, { "protect", "Proteger" }, { "betray", "Trair" },
+            { "free", "Libertar" }, { "keep", "Ficar com ela" }, { "share", "Dividir" }, { "repair", "Reparar" }, { "claim", "Tomar" },
         };
         static string Label(string id) => ChoiceLabels.TryGetValue(id, out var l) ? l : char.ToUpperInvariant(id[0]) + id.Substring(1).Replace('-', ' ');
 
