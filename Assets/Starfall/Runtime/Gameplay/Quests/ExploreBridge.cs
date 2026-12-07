@@ -37,6 +37,7 @@ namespace Starfall.Gameplay.Quests
         {
             ExploreServer.CreatureKilled -= OnKilled;
             ExploreServer.ContainerOpened -= OnOpened;
+            ExploreServer.VeinMined -= OnMined;
         }
 
         void Update()
@@ -49,6 +50,7 @@ namespace Starfall.Gameplay.Quests
             {
                 ExploreServer.CreatureKilled += OnKilled;
                 ExploreServer.ContainerOpened += OnOpened;
+                ExploreServer.VeinMined += OnMined;
                 qs.Arrived += OnArrived;
                 hooked = true;
             }
@@ -76,8 +78,11 @@ namespace Starfall.Gameplay.Quests
                 float surf = float.MaxValue;
                 var b = u.Nearest(pirate.transform.position, out surf);
                 int planet = b != null && b.Planet != null && surf < b.Radius * (QuestServer.ArrivalFactor - 1f) ? b.Planet.Index : -1;
+                bool had = near.TryGetValue(player, out var n);
+                // leaving a place counts as escaping from it (Escape objectives tied to that place)
+                if (had && n.planet != planet) Progress(player, ObjectiveKind.Escape, n.planet, now);
                 if (planet < 0) { near.Remove(player); continue; }
-                if (!near.TryGetValue(player, out var n) || n.planet != planet) { near[player] = (planet, now, now); continue; }
+                if (!had || n.planet != planet) { near[player] = (planet, now, now); continue; }
                 float linger = LingerSeconds / (Progression.CaptainServer.Instance ? Progression.CaptainRules.ScanSpeed(Progression.CaptainServer.Instance.Of(player)) : 1f);
                 if (now - n.lastTick < linger) continue;
                 near[player] = (planet, n.since, now);
@@ -120,8 +125,26 @@ namespace Starfall.Gameplay.Quests
             Progress(player, ObjectiveKind.Retrieve, planet, NetworkManager.Singleton.ServerTime.Time);
         }
 
+        static readonly string[] GatherWords = { "herb", "cane", "core", "shard", "crystal", "ore", "coral", "resin", "gas", "sap", "salt" };
+
+        /// <summary>Things you dig out of the ground: herbs, cane, star cores, shards, crystals, ore.</summary>
+        static bool IsGathering(Objective o)
+        {
+            if (o.TargetId == null) return false;
+            foreach (var w in GatherWords) if (o.TargetId.Contains(w)) return true;
+            return false;
+        }
+
+        void OnMined(ulong id, ulong client)
+        {
+            if (NetworkManager.Singleton == null) return;
+            string player = GameplayServer.PlayerId(client);
+            int planet = near.TryGetValue(player, out var n) ? n.planet : -1;
+            Progress(player, ObjectiveKind.Retrieve, planet, NetworkManager.Singleton.ServerTime.Time, IsGathering);
+        }
+
         /// <summary>One unit of progress on every current objective of that kind whose place fits (planet -1 = anywhere).</summary>
-        void Progress(string player, ObjectiveKind kind, int planet, double now)
+        void Progress(string player, ObjectiveKind kind, int planet, double now, System.Func<Objective, bool> only = null)
         {
             var qs = QuestServer.Instance;
             if (!qs || qs.Book == null) return;
@@ -135,6 +158,7 @@ namespace Starfall.Gameplay.Quests
                 foreach (var o in step.Options)
                 {
                     if (o.Kind != kind || o.Done) continue;
+                    if (only != null && !only(o)) continue;
                     if (o.TargetId != null && o.TargetId.StartsWith("legend:")) continue;          // legends need their boss
                     if (o.LocationId != null && places != null && !places.Contains(o.LocationId)) continue;
                     if (o.LocationId != null && places == null && kind != ObjectiveKind.Board && kind != ObjectiveKind.Retrieve) continue;

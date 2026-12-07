@@ -41,6 +41,7 @@ namespace Starfall.Gameplay.Progression
         {
             ExploreServer.CreatureKilled -= OnKilled;
             ExploreServer.ContainerOpened -= OnOpened;
+            ExploreServer.VeinMined -= OnMined;
         }
 
         void Update()
@@ -55,6 +56,7 @@ namespace Starfall.Gameplay.Progression
             qs.Arrived += OnArrived;
             ExploreServer.CreatureKilled += OnKilled;
             ExploreServer.ContainerOpened += OnOpened;
+            ExploreServer.VeinMined += OnMined;
             hooked = true;
         }
 
@@ -105,6 +107,8 @@ namespace Starfall.Gameplay.Progression
             if (chance > 0 && new Starfall.Core.Rng((uint)(id * 2654435761u) ^ (uint)s.Xp).Chance(chance))
                 Screens.Logbook.GrantItem(player, "salvage-crate");
         }
+
+        void OnMined(ulong id, ulong client) => Grant(GameplayServer.PlayerId(client), CaptainRules.ForMining);
 
         void ApplyCrewCapacity(string player)
         {
