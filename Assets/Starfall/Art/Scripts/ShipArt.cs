@@ -60,7 +60,7 @@ namespace Starfall.Art
             if (Markers.TryGetValue("Bow", out var bow) && Markers.TryGetValue("Stern", out var st))
             {
                 var mid = (bow.position + st.position) * .5f + up * 14f * k;
-                var f = Lamp("ShipFill", mid, new Color(.85f, .72f, .62f), 2600f * k * k, 48f * k, false);
+                var f = Lamp("ShipFill", mid, new Color(.85f, .72f, .62f), 1500f * k * k, 48f * k, false);
                 var hd = f.GetComponent<HDAdditionalLightData>(); if (hd) hd.affectSpecular = false;
             }
         }
