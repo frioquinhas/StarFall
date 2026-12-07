@@ -28,7 +28,7 @@ namespace Starfall.Art
         // ------------------------------------------------------------------ models
         public static GameObject Model(string path)
         {
-            if (!models.TryGetValue(path, out var go)) { go = Resources.Load<GameObject>(Root + path); models[path] = go; }
+            if (!models.TryGetValue(path, out var go) || !go) { go = Resources.Load<GameObject>(Root + path); models[path] = go; }
             return go;
         }
 
@@ -100,7 +100,7 @@ namespace Starfall.Art
         // ------------------------------------------------------------------ materials
         static Texture2D Tex(string name)
         {
-            if (!texs.TryGetValue(name, out var t)) { t = Resources.Load<Texture2D>(Root + "Textures/" + name); texs[name] = t; }
+            if (!texs.TryGetValue(name, out var t) || !t) { t = Resources.Load<Texture2D>(Root + "Textures/" + name); texs[name] = t; }
             return t;
         }
 
@@ -126,7 +126,8 @@ namespace Starfall.Art
         public static Material Get(string slot, Faction f, Material original = null)
         {
             string key = slot + "/" + (int)f;
-            if (mats.TryGetValue(key, out var cached)) return cached;
+            // Unity-null check: runtime materials can be destroyed (scene/play-mode teardown) while the cache keeps the reference
+            if (mats.TryGetValue(key, out var cached) && cached) return cached;
             var p = Paint[f];
             Material m = slot switch
             {
