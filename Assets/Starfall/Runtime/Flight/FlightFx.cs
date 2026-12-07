@@ -46,6 +46,7 @@ namespace Starfall.Flight
         float fov = 60, pull, kick, lastSpeed, tunnel, shakeT;
         Vector3 lastVel; Color[] palette = { Color.white };
         StarSystem paletteFor;
+        readonly Dictionary<Material, Color> sailBase = new();
         readonly System.Random rnd = new(7);
 
         void Awake() { Instance = this; RenderPipelineManager.beginCameraRendering += BeforeCamera; }
@@ -201,6 +202,18 @@ namespace Starfall.Flight
                 float fl = Mathf.Exp(-flashAge * 4f) * flashSize;
                 exposure.postExposure.overrideState = fl > .01f;
                 exposure.postExposure.value = -.4f + fl * 2.2f;
+            }
+
+            // ---- solar sails drink the starlight: they glow warmer as they open in cruise, and flicker while the jump drive charges ----
+            foreach (var s in ShipNet.All)
+            {
+                if (!s || s.Model == null || s.Model.SailMat == null) continue;
+                var m = s.Model.SailMat;
+                if (!sailBase.TryGetValue(m, out var baseCol)) { baseCol = m.HasProperty("_EmissiveColor") ? m.GetColor("_EmissiveColor") : Color.black; sailBase[m] = baseCol; }
+                var d = s.Drive; float glow = d.SailOpen * .35f + d.Spool * (.15f + .1f * Mathf.Sin(Time.time * 30)) + (d.Phase == JumpPhase.Travel ? .4f : 0);
+                var want = baseCol + new Color(1f, .72f, .35f) * glow;
+                var cur = m.GetColor("_EmissiveColor");
+                if ((cur - want).maxColorComponent > .002f || (want - cur).maxColorComponent > .002f) m.SetColor("_EmissiveColor", Color.Lerp(cur, want, 1 - Mathf.Exp(-dt * 4)));
             }
 
             // ---- bursts left by other ships ----
