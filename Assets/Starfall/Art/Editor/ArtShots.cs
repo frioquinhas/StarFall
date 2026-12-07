@@ -111,9 +111,23 @@ namespace Starfall.EditorTools
                             if (!asset) { log.AppendLine("missing char " + p[1]); break; }
                             subject = (GameObject)Object.Instantiate(asset, rootGo.transform, false);
                             ArtLibrary.ApplyMaterials(subject, Faction.Livre);
-                            if (p.Length >= 5 && p[2] == "anim" && CharacterArt.Clips.TryGetValue(p[3], out var clip))
-                                clip.SampleAnimation(subject, float.Parse(p[4], System.Globalization.CultureInfo.InvariantCulture));
-                            log.AppendLine("char " + p[1] + " ok");
+                            if (p.Length >= 5 && p[2] == "anim")
+                            {
+                                if (CharacterArt.Clips.TryGetValue(p[3], out var clip))
+                                {
+                                    clip.SampleAnimation(CharacterArt.AnimRoot(subject.transform).gameObject, float.Parse(p[4], System.Globalization.CultureInfo.InvariantCulture));
+                                    var bs = AnimationUtility.GetCurveBindings(clip);
+                                    int found = 0; string first = "";
+                                    foreach (var bnd in bs) { if (first == "") first = bnd.path; if (bnd.path == "" || CharacterArt.AnimRoot(subject.transform).Find(bnd.path)) found++; }
+                                    log.AppendLine($"  clip {clip.name}: {bs.Length} curves, {found} bound, first '{first}', clips {CharacterArt.Clips.Count}");
+                                }
+                                else log.AppendLine("  no clip " + p[3] + " (clips " + CharacterArt.Clips.Count + ")");
+                            }
+                            var kids = new StringBuilder();
+                            foreach (Transform k in subject.transform) kids.Append(k.name).Append(' ');
+                            log.AppendLine("char " + p[1] + " ok, children: " + kids);
+                            foreach (var r in subject.GetComponentsInChildren<Renderer>())
+                                foreach (var m in r.sharedMaterials) if (m) { log.AppendLine("  mat " + m.name + " tex " + (m.HasProperty("_BaseColorMap") && m.GetTexture("_BaseColorMap") ? m.GetTexture("_BaseColorMap").name : "-")); }
                             break;
                         }
                         case "shot":
@@ -166,7 +180,7 @@ namespace Starfall.EditorTools
             var fill = new GameObject("fill") { hideFlags = HideFlags.DontSave }; fill.transform.SetParent(root.transform, false); temp.Add(fill);
             var fl = fill.AddComponent<Light>(); fl.type = LightType.Directional;
             if (!fill.GetComponent<HDAdditionalLightData>()) fill.AddComponent<HDAdditionalLightData>();
-            fl.color = new Color(.55f, .5f, .7f); fl.intensity = preset == "night" ? 120 : 1800; fl.shadows = LightShadows.None;
+            fl.color = new Color(.55f, .5f, .7f); fl.intensity = preset == "night" ? 200 : 3500; fl.shadows = LightShadows.None;
             fill.transform.rotation = Quaternion.Euler(pitch * .5f + 10, yaw + 25, 0);
 
             var b = new Bounds(subject.transform.position, Vector3.zero);
