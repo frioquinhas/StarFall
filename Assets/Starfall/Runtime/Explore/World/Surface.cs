@@ -49,6 +49,8 @@ namespace Starfall.Explore
             if (cells.TryGetValue(key, out var list)) return list;
             if (cells.Count > 6000) { cells.Clear(); containers.Clear(); creatures.Clear(); }   // a long walk: forget far cells
             list = PoiGen.Cell(seed, b.Planet, b.Radius, k);
+            // nothing stands on open sea (the colossus lair stays: it is the planet's one boss)
+            if (PlanetTerrain.Has(b)) list.RemoveAll(p => p.Type != PoiType.Covil && PlanetTerrain.IsSea(b, p.Dir));
             foreach (var p in list)
             {
                 PoiLayout.Of(p);

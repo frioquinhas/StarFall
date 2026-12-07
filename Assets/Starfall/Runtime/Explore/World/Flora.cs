@@ -208,6 +208,7 @@ namespace Starfall.Explore
                     cells.Add(PoiGen.CellOf((up * R + (east * gx + north * gy) * (Cell * .5f)).normalized, nFine));
                 }
             var ground = SurfaceQuery.Ground(b, local);
+            bool sea = PlanetTerrain.Has(b);
             foreach (var cell in cells)
             {
                 var rng = new Rng(Rng.Hash($"{seed}/{b.Planet.Index}/{cell}"));
@@ -225,6 +226,7 @@ namespace Starfall.Explore
                         float yaw = rng.Range(0, 360), tx = k.Tilt ? rng.Range(-12, 12) : rng.Range(-3, 3);
                         if (dist > k.Range) continue;
                         var d = PoiGen.FaceDir(cell.Face, su, tv); var g = SurfaceQuery.Ground(b, d);
+                        if (sea && g.sqrMagnitude <= (R + .05f) * (R + .05f)) continue;   // open sea: no trees or grass on the water
                         bool blocked = false; foreach (var (c, rr) in poiCentres) if ((c - g).sqrMagnitude < rr * rr) { blocked = true; break; }
                         if (blocked) continue;
                         var rot = Quaternion.LookRotation(Vector3.ProjectOnPlane(north, d).normalized, d) * Quaternion.Euler(tx, yaw, 0);
