@@ -136,6 +136,7 @@ namespace Starfall.Flight
                         var cols = new[] { A, B, C }; int k = i % 3;
                         cloud.Core = Color.Lerp(cols[k], Color.white, .35f) * 1.2f; cloud.Mid = cols[(k + 2) % 3]; cloud.Rim = Color.Lerp(cols[(k + 1) % 3], B, .4f);
                     }
+                    cloud.Core = SpriteKit.Saturate(cloud.Core, 1.35f); cloud.Mid = SpriteKit.Saturate(cloud.Mid, 1.6f); cloud.Rim = SpriteKit.Saturate(cloud.Rim, 1.6f);
                     Clouds.Add(cloud);
                     break;
                 }
@@ -155,12 +156,13 @@ namespace Starfall.Flight
 
             // far glow
             for (int i = 0; i < 5; i++)
-                list.Add(new SpriteDef { Pos = c.Rotation * new Vector3(r.Range(-.3f, .3f) * R * c.Elongation, r.Range(-.15f, .15f) * R, r.Range(-.2f, .2f) * R), Size = R * c.Elongation * r.Range(.9f, 1.3f) * (c.Dust ? .7f : 1f), Color = (i == 0 ? c.Core : i % 2 == 0 ? c.Mid : c.Rim) * (c.Dust ? .45f : .7f), Rotation = r.Range(0, 6.28f), Cell = i % 4 });
+                list.Add(new SpriteDef { Pos = c.Rotation * new Vector3(r.Range(-.3f, .3f) * R * c.Elongation, r.Range(-.15f, .15f) * R, r.Range(-.2f, .2f) * R), Size = R * c.Elongation * r.Range(.9f, 1.3f) * (c.Dust ? .7f : 1f), Color = (i == 0 ? c.Core : i % 2 == 0 ? c.Mid : c.Rim) * (c.Dust ? .3f : .42f), Rotation = r.Range(0, 6.28f), Cell = i % 4 });
             var farMat = SpriteKit.Material(atlas, Color.white, 1f, .15f); SpriteKit.Fade(farMat, .45f, .9f);
             SpriteKit.Renderer(c.Anchor, "Brilho distante", SpriteKit.Build(list), farMat);
 
-            // puffs that give the cloud its body
+            // puffs that give the cloud its body, lit from the star: bright backlit edges facing it, dark dusty hearts
             list.Clear();
+            var U = Universe.Instance; var toStar = U != null && U.Star != null ? (U.Star.Center - c.Center).normalized : Vector3.up;
             int puffs = c.Dust ? 240 : 520, guard = 0;
             while (list.Count < puffs && guard++ < puffs * 40)
             {
@@ -168,10 +170,14 @@ namespace Starfall.Flight
                 var wp = c.Center + c.Rotation * lp;
                 float dens = c.Density(wp); if (dens < .15f || r.Next() > dens) continue;
                 var q = Quaternion.Inverse(c.Rotation) * (wp - c.Center); q.x /= c.Elongation; float dn = q.magnitude / R;
-                var col = c.ColorAt(dn) * r.Range(.7f, 1.2f); col.a = 1;
-                list.Add(new SpriteDef { Pos = L(wp), Size = R * r.Range(.06f, .17f) * (c.Dust ? .7f : 1f), Color = col * (c.Dust ? .22f : .3f), Rotation = r.Range(0, 6.28f), Cell = r.Int(0, 3) });
+                float facing = Vector3.Dot((wp - c.Center).normalized, toStar);
+                float light = Mathf.Lerp(.25f, 1.7f, Mathf.SmoothStep(0, 1, facing * .6f + .45f)) * Mathf.Lerp(.55f, 1.2f, dn);
+                var col = c.ColorAt(dn) * r.Range(.75f, 1.15f) * light * (c.Dust ? .2f : .3f);
+                col.a = Mathf.Lerp(.95f, .25f, dn);   // dense hearts dim what lies behind them
+                if (facing > .55f && dn > .55f) col = Color.Lerp(col, c.Core * .6f, .35f);   // hot rim on the star side
+                list.Add(new SpriteDef { Pos = L(wp), Size = R * r.Range(.06f, .17f) * (c.Dust ? .7f : 1f), Color = col, Rotation = r.Range(0, 6.28f), Cell = r.Int(0, 3) });
             }
-            var puffMat = SpriteKit.Material(atlas, Color.white, 1f, .35f); SpriteKit.Fade(puffMat, .3f, 1.1f);
+            var puffMat = SpriteKit.Material(atlas, Color.white, 1f, .55f); SpriteKit.Fade(puffMat, .3f, 1.1f);
             SpriteKit.Renderer(c.Anchor, "Nuvens", SpriteKit.Build(list), puffMat);
 
             // embedded stars and, for dust, a glittering haze
@@ -252,8 +258,8 @@ namespace Starfall.Flight
                 Wrap(wisps, cp, WispBox, wispMesh);
                 moteMat.SetColor("_Tint", Color.Lerp(tintCore, Color.white, .3f));
                 moteMat.SetFloat("_Intensity", k * (current != null && current.Dust ? 9f : 4f));
-                wispMat.SetColor("_Tint", tint);
-                wispMat.SetFloat("_Intensity", k * (current != null && current.Dust ? .12f : .22f));
+                wispMat.SetColor("_Tint", SpriteKit.Saturate(tint, 1.3f));
+                wispMat.SetFloat("_Intensity", k * (current != null && current.Dust ? .2f : .35f));
             }
 
             // fog
@@ -261,10 +267,10 @@ namespace Starfall.Flight
             fogVolume.enabled = fogWeight > .002f; fogVolume.weight = fogWeight;
             if (current != null)
             {
-                var fc = Color.Lerp(current.Rim, current.Mid, .4f) * (current.Dust ? .05f : .09f) * (1 + flash * 6f);
+                var fc = (current.Dust ? new Color(.16f, .12f, .32f) * .25f : SpriteKit.Saturate(Color.Lerp(current.Rim, current.Mid, .35f), 1.3f) * .07f) * (1 + flash * 6f);
                 fog.color.value = fc;
-                fog.albedo.value = Color.Lerp(current.Core, Color.white, .4f);
-                fog.meanFreePath.value = current.Dust ? 9000f : Mathf.Lerp(6000f, 1400f, k);
+                fog.albedo.value = Color.Lerp(current.Core, Color.white, .3f);
+                fog.meanFreePath.value = current.Dust ? 16000f : Mathf.Lerp(10000f, 3500f, k);
             }
 
             if (snap) return;

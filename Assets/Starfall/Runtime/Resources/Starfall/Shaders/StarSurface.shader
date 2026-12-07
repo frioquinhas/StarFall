@@ -49,15 +49,15 @@ Shader "Starfall/StarSurface"
         float3 p = i.dirOS * _Scale;
         // granulation: two layers drifting against each other
         float g = Fbm(p + float3(t * 0.05, 0, t * 0.03)) * 0.6 + Fbm(p * 2.3 - float3(0, t * 0.08, 0)) * 0.4;
-        g = smoothstep(0.25, 0.8, g);
+        g = smoothstep(0.3, 0.75, g);
         // spots: rare, large, slow
         float s = Fbm(i.dirOS * 3.0 + t * 0.004);
         float spot = smoothstep(0.66, 0.74, s);
         float limb = 0.35 + 0.65 * pow(mu, 0.45);
         float3 hot = lerp(_Color.rgb, float3(1, 1, 1), 0.55);
-        float3 col = lerp(_Color.rgb * 0.75, hot, g) * limb;
+        float3 col = lerp(_Color.rgb * 0.45, hot, g) * limb;
         col *= 1.0 - spot * 0.7;
-        col += _Color.rgb * pow(1.0 - mu, 3.0) * 0.6;     // glowing rim
+        col += _Color.rgb * pow(1.0 - mu, 4.0) * 0.35;     // glowing rim
         return float4(col * _Intensity, 1);
     }
     ENDHLSL

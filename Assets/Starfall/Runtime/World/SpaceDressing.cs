@@ -15,7 +15,7 @@ namespace Starfall.World
     public sealed class SpaceDressing : MonoBehaviour
     {
         const float SkyDistance = 1.2e6f, MoteBox = 160f;
-        Transform skyRoot; readonly List<Transform> motes = new();
+        Transform skyRoot; readonly List<Transform> motes = new(); readonly List<(Material m, Transform t, float speed)> coronaSpin = new();
 
         public static SpaceDressing Build(StarSystem sys, Transform root, float starRadius)
         {
@@ -89,11 +89,11 @@ namespace Starfall.World
                 var s = new SpriteDef { Pos = d * SkyDistance, Size = ang * SkyDistance, Color = c, Twinkle = r.Chance(.25f) ? r.Range(.05f, 1f) : 0, Cell = -1 };
                 (m > .55f ? bright : list).Add(s);
             }
-            var dim = SpriteKit.Material(SpriteKit.Star(32), Color.white, 1f);
+            var dim = SpriteKit.Material(SpriteKit.Star(32), Color.white, 1f); dim.renderQueue = 2501;   // before rings, atmospheres and clouds
             SpriteKit.Renderer(skyRoot, "Estrelas", SpriteKit.Build(list), dim);
             // the brightest few get a larger sprite with a soft glint
             for (int i = 0; i < bright.Count; i++) { var b = bright[i]; b.Size *= 2.6f; b.Color *= .9f; bright[i] = b; }
-            var glint = SpriteKit.Material(SpriteKit.Star(128), Color.white, 1f);
+            var glint = SpriteKit.Material(SpriteKit.Star(128), Color.white, 1f); glint.renderQueue = 2501;
             SpriteKit.Renderer(skyRoot, "Estrelas brilhantes", SpriteKit.Build(bright), glint);
         }
 
@@ -108,7 +108,7 @@ namespace Starfall.World
                 // galaxies are seen away from the band, where the sky is clear
                 d = (d + sys.NebulaBand * Mathf.Sign(Vector3.Dot(d, sys.NebulaBand)) * .6f).normalized;
                 float ang = r.Range(.008f, .03f);
-                var mat = SpriteKit.Material(tex, Color.white, r.Range(.25f, .5f));
+                var mat = SpriteKit.Material(tex, Color.white, r.Range(.25f, .5f)); mat.renderQueue = 2501;
                 SpriteKit.Renderer(skyRoot, "Galáxia", SpriteKit.Build(new[] { new SpriteDef { Pos = d * SkyDistance * .98f, Size = ang * SkyDistance, Color = Color.white, Rotation = r.Range(0, 6.28f), Cell = -1 } }), mat);
             }
         }
@@ -117,18 +117,18 @@ namespace Starfall.World
         void RestyleStar(StarSystem sys, Transform root, float starR)
         {
             var star = root.Find("Estrela"); if (!star) return;
-            var col = sys.Star.Color;
+            var col = Color.Lerp(sys.Star.Color, new Color(1f, .72f, .38f), .45f);   // the film's suns are warm and golden
             var sh = Shader.Find("Starfall/StarSurface");
             if (sh != null && sh.isSupported && star.TryGetComponent(out MeshRenderer mr))
             {
                 var m = new Material(sh) { renderQueue = 2990 };
-                m.SetColor("_Color", col); m.SetFloat("_Intensity", 5f);
+                m.SetColor("_Color", col); m.SetFloat("_Intensity", 1.9f);
                 mr.sharedMaterial = m;
             }
             var corona = star.Find("Coroa"); if (corona && corona.TryGetComponent(out MeshRenderer cr)) cr.enabled = false;
             // layered glows: tight bright rim, warm halo, very wide faint bloom
             var tex = TextureGen.Radial(Color.white, new Color(1, 1, 1, .5f), .15f);
-            var layers = new[] { (1.18f, 2.2f), (1.8f, .7f), (3.6f, .22f), (9f, .06f), (22f, .018f) };
+            var layers = new[] { (1.12f, 1.1f), (1.5f, .55f), (2.6f, .22f), (6f, .07f), (16f, .02f) };
             var glows = new List<SpriteDef>();
             foreach (var (size, gain) in layers)
             {
@@ -136,18 +136,39 @@ namespace Starfall.World
                 glows.Add(new SpriteDef { Size = starR * size, Color = c, Cell = -1 });
             }
             var gm = SpriteKit.Material(tex, Color.white, 1f);
+            // a glow layer fades away once the camera is inside it, so a close pass is not a wall of haze
+            SpriteKit.Fade(gm, .55f, 1.1f);
             SpriteKit.Renderer(star, "Coroa suave", SpriteKit.Build(glows, null, starR * 30), gm);
+            // slowly turning streamers, two layers turning opposite ways
+            var cr = Rng.Stream(sys.Seed, "corona");
+            for (int i = 0; i < 2; i++)
+            {
+                var cm = SpriteKit.Material(SpriteKit.Corona(cr, 512, .33f), Color.white, 1f); SpriteKit.Fade(cm, .5f, 1f);
+                var c = Color.Lerp(col, Color.white, .25f) * (i == 0 ? .5f : .3f); c.a = 1;
+                var t = SpriteKit.Renderer(star, "Serpentinas da coroa", SpriteKit.Build(new[] { new SpriteDef { Size = starR * (i == 0 ? 3.2f : 4.4f), Color = c, Rotation = i * 1.3f, Cell = -1 } }, null, starR * 30), cm).transform;
+                coronaSpin.Add((cm, t, i == 0 ? .01f : -.006f));
+            }
         }
 
         void OnEnable() { UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += BeforeCamera; }
         void OnDisable() { UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= BeforeCamera; }
         void BeforeCamera(UnityEngine.Rendering.ScriptableRenderContext ctx, Camera cam) { if (skyRoot && cam.cameraType == CameraType.Game) skyRoot.position = cam.transform.position; }
 
+        static readonly List<Vector4> uvTmp = new();
+        static List<Vector4> Spin(Mesh m, float angle)
+        {
+            uvTmp.Clear(); m.GetUVs(0, uvTmp);
+            for (int i = 0; i < uvTmp.Count; i++) { var v = uvTmp[i]; v.z = angle; uvTmp[i] = v; }
+            return uvTmp;
+        }
+
         void LateUpdate()
         {
             var cam = Camera.main; if (!cam || !skyRoot) return;
             var cp = cam.transform.position; var cr = cam.transform.rotation;
             skyRoot.position = cp; skyRoot.rotation = Quaternion.identity;
+            // streamers turn by rolling the sprite mesh about the view axis
+            foreach (var (m, t, speed) in coronaSpin) if (t) t.GetComponent<MeshFilter>().sharedMesh.SetUVs(0, Spin(t.GetComponent<MeshFilter>().sharedMesh, Time.time * speed));
             foreach (var t in motes)
             {
                 var p = t.position - cp;
