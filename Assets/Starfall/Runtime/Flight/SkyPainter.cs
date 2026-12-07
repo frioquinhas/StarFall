@@ -32,7 +32,7 @@ namespace Starfall.Flight
             var band = sys.NebulaBand; var core = GalacticCore(sys);
             var P0 = sys.NebulaPalette[0]; var P1 = sys.NebulaPalette[1]; var P2 = sys.NebulaPalette[2];
             var r = Rng.Stream(sys.Seed, "sky-patches");
-            int np = r.Int(2, 3);
+            int np = r.Int(3, 4);
             var patches = new Patch[np];
             var cols = new[] { P0, P1, P2 };
             for (int i = 0; i < np; i++)
@@ -46,11 +46,11 @@ namespace Starfall.Flight
                     bool clear = true; for (int j = 0; j < i; j++) if (Vector3.Dot(d, patches[j].Dir) > .55f) clear = false;
                     if (clear) break;
                 }
-                float rad = r.Range(14f, 30f) * Mathf.Deg2Rad;
+                float rad = r.Range(22f, 50f) * Mathf.Deg2Rad;
                 patches[i] = new Patch
                 {
                     Dir = d, Radius = rad, Cos = Mathf.Cos(rad * 1.6f),
-                    A = cols[i % 3], B = cols[(i + 1) % 3], Rim = Color.Lerp(cols[(i + 2) % 3], Color.white, .4f), Gain = r.Range(.7f, 1.1f)
+                    A = cols[i % 3], B = cols[(i + 1) % 3], Rim = cols[(i + 2) % 3] * .6f + Color.white * .4f, Gain = r.Range(.7f, 1.1f)
                 };
             }
 
@@ -83,7 +83,9 @@ namespace Starfall.Flight
                         float dust = Mathf.Clamp01(n2.Fbm(d.x * 14f, d.y * 14f, d.z * 14f + 5, 4) * 2f + .4f) * bandK;
                         glow *= Mathf.Max(.05f, 1 - laneK * 1.1f - dust * .35f);
                         var tint = Color.Lerp(bandCool, bandWarm, Mathf.Clamp01(coreK * 2.5f + cloud * .25f));
-                        col += tint * glow * .055f;
+                        // gentle rose / blue drift along the band
+                        tint.r *= 1 + .35f * Mathf.Sin(d.x * 3 + 1) * bandK; tint.b *= 1 + .35f * Mathf.Sin(d.z * 3 + 3) * bandK;
+                        col += tint * glow * .09f;
                     }
 
                     // ---- emission nebulae ----
@@ -98,17 +100,17 @@ namespace Starfall.Flight
                         float dens = n.Fbm(qx, qy, qz, 6);
                         float shape = ang + (wx + wy) * .7f;
                         float mask = Mathf.Clamp01(1.05f - shape); mask = mask * mask * (3 - 2 * mask);
-                        float body = Mathf.Max(0, dens + .15f) * 2f * mask;
-                        body = body * body;
+                        float body = Mathf.Pow(Mathf.Max(0, dens + .22f) * 1.8f * mask, 1.6f);
+                        float halo = Mathf.Exp(-ang * ang * 2.2f) * (.6f + .4f * Mathf.Clamp01(dens + .5f));
                         // bright ionised rims where the density climbs fast
                         float dens2 = n.Fbm(qx + .05f, qy + .05f, qz + .05f, 4);
                         float rim = Mathf.Clamp01((dens - dens2) * 9f) * mask;
-                        float fil = Mathf.Pow(Mathf.Clamp01(1 - Mathf.Abs(n3.Fbm(qx * 2.5f, qy * 2.5f, qz * 2.5f, 4)) * 5f), 4) * mask;
+                        float fil = Mathf.Pow(Mathf.Clamp01(1 - Mathf.Abs(n3.Fbm(qx * 1.6f, qy * 1.6f, qz * 1.6f, 4)) * 3f), 3) * mask;
                         float hue = Mathf.Clamp01(n2.Fbm(qx * .7f, qy * .7f, qz * .7f, 3) * 2f + .5f);
-                        var neb = Color.Lerp(p.A, p.B, hue) * body * .16f + p.Rim * (rim * .07f + fil * .09f) * mask;
+                        var neb = Color.Lerp(p.A, p.B, hue) * (body * .30f + halo * .035f) + p.Rim * (rim * .10f + fil * .05f) * mask;
                         // dark globules eat the light
                         float glob = Mathf.Clamp01(n3.Fbm(qx * 1.7f + 4, qy * 1.7f, qz * 1.7f, 4) * 3f - .2f) * mask;
-                        col = (col + neb * p.Gain) * (1 - glob * .85f);
+                        col = (col + neb * p.Gain) * (1 - glob * .6f);
                     }
 
                     // faint large-scale colour so empty space is not flat black
