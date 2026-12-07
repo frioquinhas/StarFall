@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace Starfall.Explore
 {
-    public enum ItemKind : byte { Recurso, Valioso, Consumivel, Blaster, Reliquia }
+    public enum ItemKind : byte { Recurso, Valioso, Consumivel, Blaster, Reliquia, Equipamento }
     public enum Rarity : byte { Comum, Invulgar, Raro, Epico, Lendario }
 
     public sealed class ItemDef
@@ -31,9 +31,9 @@ namespace Starfall.Explore
         public override int GetHashCode() => (Id * 397) ^ Count ^ (int)Seed;
 
         /// <summary>Display name: unique items get their generated name.</summary>
-        public string Name => Def == null ? "?" : Def.Kind == ItemKind.Blaster ? BlasterGen.Make(Seed).Name : Def.Kind == ItemKind.Reliquia ? LoreGen.RelicName(Seed) : Def.Name;
-        public Rarity Rarity => Def == null ? Rarity.Comum : Def.Kind == ItemKind.Blaster ? BlasterGen.Make(Seed).Rarity : Def.Kind == ItemKind.Reliquia ? LoreGen.RelicRarity(Seed) : Def.Rarity;
-        public int UnitValue => Def == null ? 0 : Def.Kind == ItemKind.Blaster ? BlasterGen.Make(Seed).Value : Def.Kind == ItemKind.Reliquia ? 900 + (int)LoreGen.RelicRarity(Seed) * 1400 : Def.Value;
+        public string Name => Def == null ? "?" : Def.Kind switch { ItemKind.Blaster => BlasterGen.Make(Seed).Name, ItemKind.Reliquia => LoreGen.RelicName(Seed), ItemKind.Equipamento => GearGen.Make(Seed).Name, _ => Def.Name };
+        public Rarity Rarity => Def == null ? Rarity.Comum : Def.Kind switch { ItemKind.Blaster => BlasterGen.Make(Seed).Rarity, ItemKind.Reliquia => LoreGen.RelicRarity(Seed), ItemKind.Equipamento => GearGen.Make(Seed).Rarity, _ => Def.Rarity };
+        public int UnitValue => Def == null ? 0 : Def.Kind switch { ItemKind.Blaster => BlasterGen.Make(Seed).Value, ItemKind.Reliquia => 900 + (int)LoreGen.RelicRarity(Seed) * 1400, ItemKind.Equipamento => GearGen.Make(Seed).Value, _ => Def.Value };
     }
 
     public static class ItemDb
@@ -44,6 +44,10 @@ namespace Starfall.Explore
         public const ushort KitMedico = 40, Racao = 41, CelulaFrio = 42, Tonico = 43;
         public const ushort Blaster = 100;
         public const ushort Reliquia = 200;
+        public const ushort Equipamento = 300;
+        public const ushort CoroaCorsario = 26, GarrafaMapa = 27, MoedaVaharim = 28, DenteColosso = 29, CaliceSrata = 30, CaixaMusica = 31, PenaFenix = 32;
+        public const ushort Cogumelo = 11, SalNebular = 12, Bronze = 13;
+        public const ushort Rum = 44;
 
         static readonly Dictionary<ushort, ItemDef> defs = new();
         public static IEnumerable<ItemDef> All => defs.Values;
@@ -76,6 +80,18 @@ namespace Starfall.Explore
             Add(CelulaFrio, "Célula de arrefecimento", ItemKind.Consumivel, Rarity.Invulgar, 40, .3f, 20, 0x7fe6ff, "Arrefece o blaster de uma vez.");
             Add(Tonico, "Tónico de coral", ItemKind.Consumivel, Rarity.Raro, 160, .3f, 10, 0xd18cff, "Cura 30 e regenera durante algum tempo.", 30);
 
+            Add(Cogumelo, "Cogumelo-lanterna", ItemKind.Recurso, Rarity.Comum, 16, .2f, 40, 0x9cf0e0, "Brilha no escuro durante semanas. Os taberneiros usam-no como candeeiro.");
+            Add(SalNebular, "Sal nebular", ItemKind.Recurso, Rarity.Invulgar, 75, .3f, 40, 0xc9a2ff, "Cristais cor de lilás que se formam onde caiu poeira de nebulosa.");
+            Add(Bronze, "Sucata de bronze antigo", ItemKind.Recurso, Rarity.Comum, 20, 1f, 30, 0xb8763a, "Engrenagens e placas de máquinas que já ninguém sabe construir.");
+            Add(CoroaCorsario, "Coroa de corsário", ItemKind.Valioso, Rarity.Epico, 1800, .6f, 3, 0xffcc33, "Ouro amolgado e rubis. Pertenceu a um rei pirata cujo nome se perdeu.");
+            Add(GarrafaMapa, "Garrafa com mensagem", ItemKind.Valioso, Rarity.Invulgar, 150, .4f, 10, 0x7fb07a, "Um pedido de socorro de há cem anos. Os colecionadores adoram.");
+            Add(MoedaVaharim, "Moeda dos Vaharim", ItemKind.Valioso, Rarity.Raro, 340, .02f, 50, 0xd8e0ff, "Prata com uma estrela de oito pontas. Vale mais do que o peso.");
+            Add(DenteColosso, "Dente de colosso", ItemKind.Valioso, Rarity.Epico, 1500, 3f, 3, 0xf0e6cc, "Do tamanho de um braço. Prova de que mataste uma lenda.");
+            Add(CaliceSrata, "Cálice de prata", ItemKind.Valioso, Rarity.Invulgar, 220, .5f, 10, 0xcfd6dc, "Gravado com navios de vela solar.");
+            Add(CaixaMusica, "Caixa de música estelar", ItemKind.Valioso, Rarity.Raro, 520, .7f, 5, 0xd9a85b, "Toca uma canção que nenhum vivo conhece.");
+            Add(PenaFenix, "Pena de fénix solar", ItemKind.Valioso, Rarity.Lendario, 4200, .05f, 3, 0xff8a2a, "Ainda quente. Diz-se que só cai de aves que voam junto às estrelas.");
+            Add(Rum, "Garrafa de rum", ItemKind.Consumivel, Rarity.Comum, 25, .6f, 10, 0x8a4a1f, "Cura 20. Um pirata sem rum é só um marinheiro.", 20);
+            Add(Equipamento, "Equipamento", ItemKind.Equipamento, Rarity.Comum, 0, 1.5f, 1, 0xaa8866, "Roupa e amuletos.");
             Add(Blaster, "Blaster", ItemKind.Blaster, Rarity.Comum, 0, 2f, 1, 0xd8a648, "Arma de energia.");
             Add(Reliquia, "Relíquia", ItemKind.Reliquia, Rarity.Raro, 0, .8f, 1, 0x9cf0e0, "Objeto de uma civilização desaparecida.");
         }
@@ -103,6 +119,7 @@ namespace Starfall.Explore
         public float MaxWeight;
         public int Credits;
         public int Equipped = -1;   // slot index of the drawn blaster, -1 for none
+        public int Coat = -1, Charm = -1, Lamp = -1;   // slots of worn gear
         public event Action Changed;
 
         public Inventory(int slots = DefaultSlots, float maxWeight = DefaultMaxWeight) { Slots = new ItemStack[slots]; MaxWeight = maxWeight; }
@@ -151,7 +168,7 @@ namespace Starfall.Explore
             var s = Slots[slot]; int n = Mathf.Min(count, s.Count);
             var taken = new ItemStack(s.Id, n, s.Seed);
             s.Count -= (ushort)n; Slots[slot] = s.Count == 0 ? default : s;
-            if (Slots[slot].Empty && Equipped == slot) Equipped = -1;
+            if (Slots[slot].Empty) { if (Equipped == slot) Equipped = -1; if (Coat == slot) Coat = -1; if (Charm == slot) Charm = -1; if (Lamp == slot) Lamp = -1; }
             Changed?.Invoke();
             return taken;
         }
@@ -173,7 +190,7 @@ namespace Starfall.Explore
             {
                 var s = Slots[i]; if (s.Empty) continue;
                 var k = s.Def.Kind;
-                if (k == ItemKind.Recurso || k == ItemKind.Valioso) { gained += Mathf.RoundToInt(s.UnitValue * s.Count * priceFactor); Slots[i] = default; }
+                if ((k == ItemKind.Recurso || k == ItemKind.Valioso) && !IsWorn(i)) { gained += Mathf.RoundToInt(s.UnitValue * s.Count * priceFactor); Slots[i] = default; }
             }
             Credits += gained;
             if (gained > 0) Changed?.Invoke();
@@ -182,12 +199,32 @@ namespace Starfall.Explore
 
         public void Touch() => Changed?.Invoke();
 
-        // ---- save format: "credits;equipped;id:count:seed,id:count:seed,..." ----
+        public GearSpec Worn(GearSlot slot)
+        {
+            int i = slot == GearSlot.Casaco ? Coat : slot == GearSlot.Amuleto ? Charm : Lamp;
+            return i >= 0 && i < Slots.Length && Slots[i].Id == ItemDb.Equipamento ? GearGen.Make(Slots[i].Seed) : null;
+        }
+        public float Armor { get { var c = Worn(GearSlot.Casaco); return c != null ? c.Armor : 0; } }
+        public float Regen { get { var c = Worn(GearSlot.Amuleto); return c != null ? c.Regen : 0; } }
+
+        /// <summary>Wear a gear item in its slot (or take it off if it is already worn).</summary>
+        public void Wear(int slot)
+        {
+            if (slot < 0 || slot >= Slots.Length || Slots[slot].Id != ItemDb.Equipamento) return;
+            var g = GearGen.Make(Slots[slot].Seed);
+            ref int target = ref Coat; if (g.Slot == GearSlot.Amuleto) target = ref Charm; else if (g.Slot == GearSlot.Lanterna) target = ref Lamp;
+            target = target == slot ? -1 : slot;
+            Changed?.Invoke();
+        }
+        public bool IsWorn(int slot) => slot >= 0 && (slot == Coat || slot == Charm || slot == Lamp);
+
+        // ---- save format: "credits;equipped;id:count:seed,...;coat;charm;lamp" ----
         public string Serialize()
         {
             var sb = new System.Text.StringBuilder();
             sb.Append(Credits).Append(';').Append(Equipped).Append(';');
             for (int i = 0; i < Slots.Length; i++) { var s = Slots[i]; if (i > 0) sb.Append(','); sb.Append(s.Id).Append(':').Append(s.Count).Append(':').Append(s.Seed); }
+            sb.Append(';').Append(Coat).Append(';').Append(Charm).Append(';').Append(Lamp);
             return sb.ToString();
         }
 
@@ -205,6 +242,8 @@ namespace Starfall.Explore
                     Slots[i] = new ItemStack(id, n, seed);
             }
             Credits = Mathf.Max(0, cr); Equipped = eq >= 0 && eq < Slots.Length && Slots[eq].Id == ItemDb.Blaster ? eq : -1;
+            int Gear(int idx) => parts.Length > idx && int.TryParse(parts[idx], out var v) && v >= 0 && v < Slots.Length && Slots[v].Id == ItemDb.Equipamento ? v : -1;
+            Coat = Gear(3); Charm = Gear(4); Lamp = Gear(5);
             Changed?.Invoke();
             return true;
         }

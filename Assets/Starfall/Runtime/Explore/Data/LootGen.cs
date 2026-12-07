@@ -42,6 +42,7 @@ namespace Starfall.Explore
                     Add(ResourceFor(planet, r), r.Int(2, 6));
                     if (r.Chance(.5f)) Add(r.Pick(new[] { ItemDb.Racao, ItemDb.CelulaFrio, ItemDb.FibraVela }), r.Int(1, 3));
                     if (r.Chance(.35f)) Add(ItemDb.Dobrao, r.Int(3, 12));
+                    if (r.Chance(.3f)) Add(r.Pick(new[] { ItemDb.Bronze, ItemDb.Cogumelo, ItemDb.SalNebular, ItemDb.Rum }), r.Int(1, 3));
                     if (r.Chance(.06f + luck * .1f)) Blaster(r, luck * .5f);
                     break;
                 case ContainerKind.Bau:
@@ -50,6 +51,8 @@ namespace Starfall.Explore
                     if (r.Chance(.45f)) Add(r.Pick(new[] { ItemDb.Astrolabio, ItemDb.Idolo, ItemDb.MapaRasgado }), 1);
                     if (r.Chance(.4f)) Add(ItemDb.KitMedico, 1);
                     if (r.Chance(.18f + luck * .2f)) Blaster(r, luck);
+                    if (r.Chance(.12f + luck * .15f)) Gear(r, luck);
+                    if (r.Chance(.25f)) Add(r.Pick(new[] { ItemDb.Rum, ItemDb.GarrafaMapa, ItemDb.CaliceSrata, ItemDb.Bronze }), 1);
                     break;
                 case ContainerKind.Urna:
                     Add(ItemDb.Dobrao, r.Int(2, 10));
@@ -57,12 +60,16 @@ namespace Starfall.Explore
                     if (r.Chance(.12f + luck * .15f)) Add(ItemDb.JoiaNebulosa, 1);
                     if (r.Chance(.04f + luck * .08f)) Add(ItemDb.Reliquia, 1, Seed(r));
                     if (r.Chance(.3f)) Add(ItemDb.Tonico, 1);
+                    if (r.Chance(.2f)) Add(ItemDb.MoedaVaharim, r.Int(1, 4));
+                    if (r.Chance(.08f + luck * .1f)) Gear(r, luck);
                     break;
                 case ContainerKind.Cofre:
                     Add(ItemDb.Dobrao, r.Int(30, 80) * tier);
                     Add(ItemDb.JoiaNebulosa, r.Int(0, tier));
                     if (r.Chance(.5f)) Add(ItemDb.Reliquia, 1, Seed(r));
                     Blaster(r, .3f + luck);
+                    if (r.Chance(.45f)) Gear(r, .3f + luck);
+                    if (r.Chance(.3f)) Add(r.Pick(new[] { ItemDb.MoedaVaharim, ItemDb.CaixaMusica }), r.Int(1, 3));
                     Add(ItemDb.KitMedico, r.Int(1, 2));
                     break;
                 case ContainerKind.Tesouro:
@@ -72,11 +79,20 @@ namespace Starfall.Explore
                     Add(ItemDb.Reliquia, 1, Seed(r));
                     Blaster(r, .45f + luck);
                     if (tier >= 4) Blaster(r, .9f);
+                    Gear(r, .5f + luck);
+                    if (r.Chance(.15f + tier * .05f)) Add(ItemDb.CoroaCorsario, 1);
+                    if (tier >= 4 && r.Chance(.25f)) Add(ItemDb.PenaFenix, 1);
                     break;
                 default:   // carcass: handled by CarcassLoot
                     break;
             }
             return list;
+
+            void Gear(Rng rr, float l)
+            {
+                var slot = (GearSlot)rr.Int(0, 2);
+                list.Add(new ItemStack(ItemDb.Equipamento, 1, GearGen.Compose(Seed(rr), slot, BlasterGen.RollRarity(rr, UnityEngine.Mathf.Clamp01(l)))));
+            }
 
             void Blaster(Rng rr, float l)
             {
@@ -102,6 +118,8 @@ namespace Starfall.Explore
                 list.Add(new ItemStack(ItemDb.Reliquia, 1, (Seed(r) >> 2) / 3 * 3 + 2));   // seed % 3 == 2: legendary
                 list.Add(new ItemStack(ItemDb.Blaster, 1, BlasterGen.Compose(Seed(r), (BlasterType)r.Int(0, 4), Rarity.Lendario)));
                 list.Add(new ItemStack(ItemDb.PerolaVazio, r.Int(1, 2)));
+                list.Add(new ItemStack(ItemDb.DenteColosso, 1));
+                list.Add(new ItemStack(ItemDb.Equipamento, 1, GearGen.Compose(Seed(r), (GearSlot)r.Int(0, 2), Rarity.Lendario)));
             }
             else if (r.Chance(.25f)) list.Add(new ItemStack(ItemDb.Racao, 1));
             return list;

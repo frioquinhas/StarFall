@@ -109,6 +109,13 @@ namespace Starfall.Explore
             switch (d.Kind)
             {
                 case ItemKind.Blaster: Equip(slot); return;
+                case ItemKind.Equipamento:
+                {
+                    bool was = Inv.IsWorn(slot); Inv.Wear(slot);
+                    Hud.Toast(was ? $"Tiraste: {st.Name}" : $"Vestiste: {st.Name}. {GearGen.Make(st.Seed).Desc}");
+                    Sfx.Play(Sfx.Clip.Equip, transform.position, .5f, .8f);
+                    return;
+                }
                 case ItemKind.Consumivel:
                     if (st.Id == ItemDb.CelulaFrio) { Heat = 0; Overheated = false; Hud.Toast("Blaster arrefecido."); Sfx.Play(Sfx.Clip.Vent, transform.position, .7f); }
                     else
@@ -153,6 +160,8 @@ namespace Starfall.Explore
             if (Time.time > nextShot + .25f || Overheated) Heat = Mathf.Max(0, Heat - cool * (Overheated ? .8f : 1f) * dt);
             if (Overheated && Heat <= 0) { Overheated = false; Sfx.Play(Sfx.Clip.Ready, transform.position, .5f); }
             if (Time.time < regenUntil) pirate.Heal(regenRate * dt);
+            float charm = Inv.Regen; if (charm > 0) pirate.Heal(charm * dt);
+            UpdateLamp();
 
             bool hands = pirate != null && pirate.HandsFree && !ExploreHud.InventoryOpen;
             if (!GameInput.Blocked && !ExploreHud.InventoryOpen)
@@ -172,6 +181,15 @@ namespace Starfall.Explore
             if (trigger) TryFire(spec);
             view?.Tick(aiming, true, Heat / 100f);
             Interact(dt);
+        }
+
+        Light lamp;
+        void UpdateLamp()
+        {
+            var g = Inv.Worn(GearSlot.Lanterna);
+            if (g == null) { if (lamp) lamp.enabled = false; return; }
+            if (!lamp) lamp = ExploreArt.PointLight(transform, new Vector3(-.25f, 1.7f, .1f), new Color(1f, .82f, .6f), 0, 1);
+            lamp.enabled = true; lamp.range = g.LightRange; lamp.intensity = 40 + g.LightRange * 4;
         }
 
         void SetAim(bool on)
@@ -297,6 +315,7 @@ namespace Starfall.Explore
         public void HurtRpc(float dmg, FixedString128Bytes cause)
         {
             if (pirate == null) return;
+            dmg *= 1f - (Inv != null ? Inv.Armor : 0);
             pirate.ApplyDamage(dmg, cause.ToString());
             ExploreHud.Hurt(dmg);
             Sfx.Play(Sfx.Clip.Hurt, transform.position, .7f);

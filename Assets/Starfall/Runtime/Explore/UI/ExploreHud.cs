@@ -124,7 +124,7 @@ namespace Starfall.Explore
                 if (st.Empty) { l.text = ""; bg.color = new Color(1, 1, 1, i == selected ? .18f : .05f); continue; }
                 var rc = ItemDb.RarityColor(st.Rarity);
                 bg.color = new Color(rc.r * .35f, rc.g * .35f, rc.b * .35f, i == selected ? .95f : .6f);
-                l.text = (i == inventory.Equipped ? "▶ " : "") + st.Name + (st.Count > 1 ? $"\n×{st.Count}" : "");
+                l.text = (i == inventory.Equipped || inventory.IsWorn(i) ? "▶ " : "") + st.Name + (st.Count > 1 ? $"\n×{st.Count}" : "");
                 l.color = rc;
             }
             if (selected >= 0 && selected < inventory.Slots.Length && !inventory.Slots[selected].Empty)
@@ -136,6 +136,12 @@ namespace Starfall.Explore
                     var s = BlasterGen.Make(st.Seed);
                     body += $"{s.TypeLabel} da {s.Maker}\n\nDano {s.Damage:0}{(s.Pellets > 1 ? " ×" + s.Pellets : "")}{(s.Splash > 0 ? $" (explosão {s.Splash:0.0} m)" : "")}\nCadência {1 / s.Interval:0.0}/s{(s.Auto ? " automático" : "")}\nDano por segundo {s.Dps:0}\nAlcance {s.Range:0} m · Bolt {s.BoltSpeed:0} m/s\nCalor por tiro {s.HeatPerShot:0} · arrefece {s.CoolRate:0}/s\n\nValor {s.Value:N0} dobrões";
                     useBtn.GetComponentInChildren<Text>().text = selected == inventory.Equipped ? "Empunhado" : "Empunhar";
+                }
+                else if (d.Kind == ItemKind.Equipamento)
+                {
+                    var g = GearGen.Make(st.Seed);
+                    body += $"{g.Slot}\n\n{g.Desc}\n\nValor {g.Value:N0} dobrões";
+                    useBtn.GetComponentInChildren<Text>().text = inventory.IsWorn(selected) ? "Tirar" : "Vestir";
                 }
                 else
                 {
