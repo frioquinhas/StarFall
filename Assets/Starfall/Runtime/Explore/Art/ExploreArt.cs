@@ -89,7 +89,7 @@ namespace Starfall.Explore
                 c.a = 1; return c;
             });
             var mask = Tex(128, false, (u, v) => { float n = TF(u, v, 8, 4); return new Color(0, .75f + n * .25f, 0, .18f + n * .12f); });
-            var m = Mats.Lit(Color.white, .3f, 0, alb); Mats.SetMask(m, mask); Normal(m, NormalFrom(H, 256, 3f), .7f);
+            var m = Mats.Lit(Color.white, .3f, 0, alb); Mats.SetMask(m, mask); Normal(m, NormalFrom(H, 256, 3f), .35f);
             return m;
         });
 
@@ -224,8 +224,8 @@ namespace Starfall.Explore
                 c = Color.Lerp(c, new Color(.32f, .42f, .18f), moss * .35f);
                 c.a = 1; return c;
             });
-            var m = Mats.Lit(Color.white, .1f, 0, alb); Normal(m, NormalFrom(H, 256, 4f), .9f);
-            Mats.SetEmissive(m, tint * .06f);
+            var m = Mats.Lit(Color.white, .1f, 0, alb);   // no normal map: on these generated tubes it turned the bark violet-black
+            Mats.SetEmissive(m, tint * .08f);
             m.enableInstancing = true;
             return m;
         });
