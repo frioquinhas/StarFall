@@ -19,6 +19,8 @@ namespace Starfall.Gameplay.Treasure
         public const float ContainerChance = 0.035f;
         /// <summary>Chance that a boss carries one.</summary>
         public const float BossChance = 0.3f;
+        /// <summary>Tavern prices.</summary>
+        public const int TornPrice = 2500, CaptainPrice = 9000;
 
         public static string Id(MapGrade g, uint serial) => $"{Prefix}{(int)g}:{serial}";
 
