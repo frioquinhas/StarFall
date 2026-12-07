@@ -100,7 +100,11 @@ namespace Starfall.Explore
                 : r.Chance(predatorOdds) ? Temper.Predador : r.Chance(.5f) ? Temper.Territorial : Temper.Assustadico;
 
             var (a, b, g) = Palette(p.Type, r);
-            s.Skin = a; s.Belly = Color.Lerp(a, b, .6f); s.Glow = g;
+            // a third of species are colour morphs: hue pushed away from the planet's usual palette, so herds differ
+            Color.RGBToHSV(a, out float hh, out float ss, out float vv);
+            if (r.Chance(.33f)) hh = Mathf.Repeat(hh + r.Range(-.18f, .18f), 1f);
+            a = Color.HSVToRGB(hh, Mathf.Clamp01(ss + .12f), Mathf.Min(vv, .78f));
+            s.Skin = a; s.Belly = Color.Lerp(a, b, .35f); s.Glow = g;
             s.Size = boss ? r.Range(9f, 14f) : s.Plan switch { BodyPlan.Voador => r.Range(.6f, 1.6f), BodyPlan.Serpente => r.Range(.8f, 2.2f), _ => r.Range(.7f, 2.8f) };
             if (s.Temper == Temper.Predador && !boss) s.Size *= 1.15f;
             s.Legs = s.Plan == BodyPlan.Hexapode ? 6 : s.Plan == BodyPlan.Quadrupede || s.Plan == BodyPlan.Colosso ? 4 : 0;
