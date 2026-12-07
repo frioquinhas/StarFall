@@ -226,6 +226,93 @@ def tavern():
     b.marker("Door", Vector((0, 0, -R - .3)), (0, 0, -1))
     return b
 
+def _gable_roof(b, w, d, y0, rise, over=.45, mat="SFA_DarkWood"):
+    """Pitched roof along X: two planked slopes, ridge beam and gable ends."""
+    hw, hd = w / 2 + over, d / 2 + over
+    for sgn in (-1, 1):
+        def slope(u, v, sgn=sgn):
+            return Vector(((u - .5) * 2 * hw, y0 + rise * (1 - v), sgn * hd * v))
+        b.grid(slope, 6, 6, mat, uvfn=lambda u, v: (u * w * .5, v * d * .5), double=True,
+               face_dir=lambda u, v, p, sgn=sgn: Vector((0, d / 2, sgn * rise)).normalized())
+    b.tube([Vector((-hw, y0 + rise + .05, 0)), Vector((hw, y0 + rise + .05, 0))], .09, "SFA_Brass", seg=6)
+    for x in (-w / 2, w / 2):
+        def gable(u, v, x=x):
+            z = (u - .5) * d; return Vector((x, y0 + rise * v * (1 - abs(2 * u - 1)), z))
+        b.grid(gable, 4, 4, "SFA_HullWood", uvfn=lambda u, v: (u * 2, v), double=True, face_dir=lambda u, v, p, x=x: Vector((x, 0, 0)))
+
+def _round_window(b, p, n, r=.35):
+    b.disc(p + n * .02, tuple(n), r, "SFA_Glass", seg=16)
+    b.torus(p + n * .04, tuple(n), r, .05, "SFA_Brass", seg=16, rseg=5)
+
+def house_a():
+    """Two-storey dock house: timber frame over a stone-coloured base, round porthole windows, pitched roof, brass chimney."""
+    b = Builder("CasaA")
+    w, d, h = 5.0, 4.2, 5.2
+    b.box(Vector((0, .6, 0)), (w + .2, 1.2, d + .2), "SFA_Rock", uv_scale=.5)
+    b.box(Vector((0, 1.2 + (h - 1.2) / 2, 0)), (w, h - 1.2, d), "SFA_HullWood", uv_scale=.45)
+    b.box(Vector((0, 3.2, 0)), (w + .5, .3, d + .5), "SFA_DarkWood", uv_scale=.5)      # jetty between floors
+    for x in (-w / 2, w / 2):
+        for z in (-d / 2, d / 2):
+            b.box(Vector((x, h / 2 + .6, z)), (.22, h - 1.2, .22), "SFA_DarkWood", uv_scale=.4)
+    _gable_roof(b, w, d, h, 2.0)
+    b.cyl(Vector((1.4, h + .6, .8)), Vector((1.4, h + 2.9, .8)), .28, .24, "SFA_Brass", seg=12)
+    b.sphere(Vector((1.4, h + 3.05, .8)), .22, "SFA_Lantern", seg=10, rings=6)
+    for x in (-1.4, 1.4):
+        _round_window(b, Vector((x, 4.2, -d / 2)), Vector((0, 0, -1)))
+        _round_window(b, Vector((x, 4.2, d / 2)), Vector((0, 0, 1)))
+    _round_window(b, Vector((w / 2, 4.2, 0)), Vector((1, 0, 0)), .45)
+    b.box(Vector((0, 1.15, -d / 2 - .06)), (1.2, 2.3, .1), "SFA_DarkWood", uv_scale=.5)
+    b.torus(Vector((0, 2.3, -d / 2 - .1)), (0, 0, 1), .6, .05, "SFA_Brass", seg=16, rseg=5, arc=math.pi)
+    b.box(Vector((-1.6, 1.9, -d / 2 - .05)), (.9, .8, .04), "SFA_Glass")
+    b.marker("Door", Vector((0, 0, -d / 2 - .3)), (0, 0, -1))
+    return b
+
+def house_b():
+    """Crooked tower house: tall, slightly leaning storeys stacked off-centre, onion dome with a lantern spire."""
+    b = Builder("CasaB")
+    y = 0; x = 0; z = 0
+    sizes = [(3.6, 3.0), (3.9, 2.8), (3.4, 2.6), (2.9, 2.4)]
+    for i, (sz, hh) in enumerate(sizes):
+        rot = Matrix.Rotation(math.radians((-1) ** i * 3.5), 3, 'Z')
+        c = Vector((x, y + hh / 2, z))
+        b.box(c, (sz, hh, sz), "SFA_HullWood" if i % 2 == 0 else "SFA_Deck", rot=rot, uv_scale=.45)
+        b.box(Vector((x, y + hh, z)), (sz + .35, .2, sz + .35), "SFA_DarkWood", rot=rot, uv_scale=.5)
+        if i > 0:
+            for k, n in enumerate((Vector((0, 0, -1)), Vector((1, 0, 0)), Vector((-1, 0, 0)))):
+                _round_window(b, Vector((x, y + hh * .55, z)) + n * (sz / 2), n, .3)
+        y += hh; x += (-1) ** i * .18; z += .1
+    b.lathe(Vector((x, y, z)), (0, 1, 0), [(0, 1.7), (.6, 1.9), (1.4, 1.5), (2.2, .6), (2.7, .12), (3.0, 0)], "SFA_Brass", seg=24)
+    b.cyl(Vector((x, y + 3.0, z)), Vector((x, y + 4.0, z)), .06, .03, "SFA_Iron", seg=6)
+    b.sphere(Vector((x, y + 3.2, z)), .2, "SFA_Lantern", seg=10, rings=6)
+    b.box(Vector((0, 1.1, -1.86)), (1.1, 2.2, .1), "SFA_DarkWood", uv_scale=.5)
+    b.box(Vector((0, 1.1, -1.9)), (1.3, 2.4, .05), "SFA_Brass")
+    b.marker("Door", Vector((0, 0, -2.1)), (0, 0, -1))
+    return b
+
+def house_c():
+    """Long shop with a balcony on posts, an awning of old sail cloth and a hanging lantern sign."""
+    b = Builder("CasaC")
+    w, d, h = 7.0, 4.0, 3.6
+    b.box(Vector((0, h / 2, 0)), (w, h, d), "SFA_HullWood", uv_scale=.45)
+    b.box(Vector((0, h + 1.1, .3)), (w - .6, 2.2, d - .6), "SFA_Deck", uv_scale=.45)
+    _gable_roof(b, w - .6, d - .6, h + 2.2, 1.5)
+    b.box(Vector((0, h + .1, -d / 2 - .7)), (w, .18, 1.4), "SFA_Deck", uv_scale=.5)       # balcony floor
+    for k in range(5):
+        xx = -w / 2 + .2 + k * (w - .4) / 4
+        b.cyl(Vector((xx, 0, -d / 2 - 1.3)), Vector((xx, h + .1, -d / 2 - 1.3)), .1, .1, "SFA_DarkWood", seg=8)
+        b.cyl(Vector((xx, h + .2, -d / 2 - 1.35)), Vector((xx, h + 1.0, -d / 2 - 1.35)), .04, .04, "SFA_Brass", seg=6)
+    b.tube([Vector((-w / 2 + .2, h + 1.0, -d / 2 - 1.35)), Vector((w / 2 - .2, h + 1.0, -d / 2 - 1.35))], .05, "SFA_Brass", seg=6)
+    def awning(u, v):
+        return Vector(((u - .5) * (w - .4), 2.9 - v * .9 - .25 * math.sin(math.pi * v), -d / 2 - v * 1.2))
+    b.grid(awning, 10, 4, "SFA_SolarSail", uvfn=lambda u, v: (u, v * .3), double=True, face_dir=lambda u, v, p: Vector((0, 1, -.6)))
+    for x in (-2.3, 0, 2.3):
+        b.box(Vector((x, 1.5, -d / 2 - .05)), (1.4 if x else 1.1, 1.3 if x else 2.4, .06), "SFA_Glass" if x else "SFA_DarkWood")
+        b.box(Vector((x, 1.5, -d / 2 - .07)), (1.55 if x else 1.25, 1.45 if x else 2.55, .03), "SFA_Brass")
+    for x in (-2.0, 2.0):
+        _round_window(b, Vector((x, h + 1.2, -d / 2 + .25)), Vector((0, 0, -1)), .4)
+    b.marker("Door", Vector((0, 0, -d / 2 - .3)), (0, 0, -1))
+    return b
+
 def asteroid_base(r=14.0, seed=5):
     """Floating island the port is built on: flat top, a tapering craggy underside with glowing ether veins."""
     b = Builder("RochaPorto")
@@ -268,7 +355,7 @@ if __name__ == "__main__":
     items = {
         "Weapons": [(blaster_pistol, .7, (0, 0, .0)), (blaster_rifle, 1.4, (0, .2, 0)), (cutlass, 1.3, (0, 0, .4)), (grenade, .3, (0, 0, .05))],
         "Port": [(dock_segment, 12, (0, -1, 0)), (lantern_post, 4, (0, 0, 1.5)), (crane, 13, (0, -1.5, 4)), (crate, 2.5, (0, 0, .5)), (barrel, 2, (0, 0, .4)),
-                 (warehouse, 16, (0, 0, 3)), (tavern, 20, (0, 0, 5)), (asteroid_base, 45, (0, 0, -12))],
+                 (warehouse, 16, (0, 0, 3)), (tavern, 20, (0, 0, 5)), (house_a, 16, (0, 0, 3.5)), (house_b, 20, (0, 0, 6)), (house_c, 17, (0, 0, 3)), (asteroid_base, 45, (0, 0, -12))],
     }
     for folder, fns in items.items():
         os.makedirs(os.path.join(OUT, folder), exist_ok=True)
