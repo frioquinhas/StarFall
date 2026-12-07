@@ -33,7 +33,9 @@ namespace Starfall.Flight
             if (U != null && U.Ready && (name == "core" || name == "band"))
             {
                 var d = name == "core" ? SkyPainter.GalacticCore(U.Sys) : Vector3.Cross(U.Sys.NebulaBand, SkyPainter.GalacticCore(U.Sys));
-                pivot = U.HomeSpawn(0) + Vector3.up * 400f + d * 1e5f;   // camera ends up well above the masts frame = Quaternion.LookRotation(d); return true;
+                pivot = U.HomeSpawn(0) + Vector3.up * 400f + d * 1e5f;   // camera ends up well above the masts
+                frame = Quaternion.LookRotation(d);
+                return true;
             }
             return false;
         }

@@ -46,6 +46,7 @@ namespace Starfall.Flight
         float fov = 60, pull, kick, lastSpeed, tunnel, shakeT;
         Vector3 lastVel; Color[] palette = { Color.white };
         StarSystem paletteFor;
+        readonly Dictionary<Material, Color> sailBase = new();
         readonly System.Random rnd = new(7);
 
         void Awake() { Instance = this; RenderPipelineManager.beginCameraRendering += BeforeCamera; }
@@ -177,7 +178,7 @@ namespace Starfall.Flight
                 if (streakR.enabled) StepStreaks(cam.transform.position, speed > 1 ? vel / speed : fwd, app, dt);
                 float len = Mathf.Lerp(app * .09f, app * .16f, tunnel);
                 streakMat.SetVector("_Stretch", new Vector4(-(speed > 1 ? vel / speed : fwd).x, -(speed > 1 ? vel / speed : fwd).y, -(speed > 1 ? vel / speed : fwd).z, len));
-                streakMat.SetFloat("_Intensity", vis * Mathf.Lerp(1.6f, 4f, tunnel) * (1 - neb * .5f) * (1 + heat * 1.5f));
+                streakMat.SetFloat("_Intensity", vis * Mathf.Lerp(1.6f, 2.7f, tunnel) * (1 - neb * .5f) * (1 + heat * 1.5f));
                 streakMat.SetColor("_Tint", Color.Lerp(Color.white, new Color(1f, .6f, .3f), heat));
                 streakRoot.position = cam.transform.position;
             }
@@ -201,6 +202,18 @@ namespace Starfall.Flight
                 float fl = Mathf.Exp(-flashAge * 4f) * flashSize;
                 exposure.postExposure.overrideState = fl > .01f;
                 exposure.postExposure.value = -.4f + fl * 2.2f;
+            }
+
+            // ---- solar sails drink the starlight: they glow warmer as they open in cruise, and flicker while the jump drive charges ----
+            foreach (var s in ShipNet.All)
+            {
+                if (!s || s.Model == null || s.Model.SailMat == null) continue;
+                var m = s.Model.SailMat;
+                if (!sailBase.TryGetValue(m, out var baseCol)) { baseCol = m.HasProperty("_EmissiveColor") ? m.GetColor("_EmissiveColor") : Color.black; sailBase[m] = baseCol; }
+                var d = s.Drive; float glow = d.SailOpen * .35f + d.Spool * (.15f + .1f * Mathf.Sin(Time.time * 30)) + (d.Phase == JumpPhase.Travel ? .4f : 0);
+                var want = baseCol + new Color(1f, .72f, .35f) * glow;
+                var cur = m.GetColor("_EmissiveColor");
+                if ((cur - want).maxColorComponent > .002f || (want - cur).maxColorComponent > .002f) m.SetColor("_EmissiveColor", Color.Lerp(cur, want, 1 - Mathf.Exp(-dt * 4)));
             }
 
             // ---- bursts left by other ships ----
@@ -228,14 +241,14 @@ namespace Starfall.Flight
                 var s = streaks[i]; float a = Range(0, Mathf.PI * 2);
                 float rr = travel ? Range(30f, 160f) : Mathf.Sqrt(Range(.02f, 1f)) * StreakBox;
                 s.Pos = dir * Range(-1f, 1f) * StreakBox + (side * Mathf.Cos(a) + up * Mathf.Sin(a)) * rr;
-                var c = palette[rnd.Next(palette.Length)]; if (travel) c = Color.Lerp(c, Color.HSVToRGB(Range(0, 1), .5f, 1), .5f); c.a = 1; s.Color = c;
+                var c = palette[rnd.Next(palette.Length)]; if (travel) c = Color.Lerp(c, Color.HSVToRGB(Range(.5f, .95f), .7f, 1), .7f); c.a = 1; s.Color = c;
                 streaks[i] = s;
             }
             StepStreaks(Vector3.zero, dir, 0, 0);
             float app = travel ? 1400f : ApparentSpeed(debugVel.magnitude);
             streakR.enabled = true;
             streakMat.SetVector("_Stretch", new Vector4(-dir.x, -dir.y, -dir.z, Mathf.Lerp(app * .09f, app * .16f, tunnel)));
-            streakMat.SetFloat("_Intensity", (travel ? 1 : Mathf.Clamp01((debugVel.magnitude - 120f) / 900f)) * Mathf.Lerp(1.6f, 4f, tunnel));
+            streakMat.SetFloat("_Intensity", (travel ? 1 : Mathf.Clamp01((debugVel.magnitude - 120f) / 900f)) * Mathf.Lerp(1.6f, 2.7f, tunnel));
             if (post) { chroma.intensity.value = travel ? .55f : .1f; lens.intensity.value = travel ? -.28f : 0; }
         }
 
@@ -257,7 +270,7 @@ namespace Starfall.Flight
                     float rr = tunnel > .5f ? Range(30f, 160f) : Mathf.Sqrt(Range(.02f, 1f)) * half;
                     p = dir * Range(.3f, 1f) * half + (side * Mathf.Cos(a) + up * Mathf.Sin(a)) * rr;
                     var c = palette[rnd.Next(palette.Length)];
-                    if (tunnel > .5f) c = Color.Lerp(c, Color.HSVToRGB(Mathf.Repeat(Time.time * .05f + a / 6.283f * .3f, 1), .5f, 1), .5f);
+                    if (tunnel > .5f) c = Color.Lerp(c, Color.HSVToRGB(Mathf.Repeat(.55f + Time.time * .03f + a / 6.283f * .35f, 1), .7f, 1), .7f);
                     c.a = 1; s.Color = c;
                 }
                 s.Pos = p; streaks[i] = s;
