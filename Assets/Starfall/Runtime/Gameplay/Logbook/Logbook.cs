@@ -17,7 +17,7 @@ namespace Starfall.Gameplay.Screens
     public sealed class Logbook : MonoBehaviour
     {
         public static Logbook Instance { get; private set; }
-        const string ReqMsg = "sf.logbook.req", ViewMsg = "sf.logbook.view";
+        const string ReqMsg = "sf.logbook.req", ViewMsg = "sf.logbook.view", GrantMsg = "sf.logbook.grant";
         public const KeyCode Key = KeyCode.L;
 
         // ---------- client state ----------
@@ -26,7 +26,10 @@ namespace Starfall.Gameplay.Screens
         Vector2 scroll;
         readonly List<string[]> rows = new();
         string status = "";
-        float lastRefresh;
+        float lastRefresh, lastSync;
+        readonly Dictionary<string, int> synced = new();   // server: wallet value the client is known to hold
+        bool rewardsHooked;
+        float lastServerTick;
         static readonly string[] Tabs = { "Missões", "Quadro", "Encontro", "Tripulação", "Rumores" };
         GUIStyle title, body, small, button, box;
         CustomMessagingManager registeredOn;
@@ -45,7 +48,10 @@ namespace Starfall.Gameplay.Screens
             var nm = NetworkManager.Singleton;
             if (nm == null || !nm.IsListening && !nm.IsConnectedClient) { if (open) Show(false); registeredOn = null; return; }
             Register(nm);
+            if (nm.IsServer) ServerTick(nm);
             if (!nm.IsClient) return;
+            var inv = Starfall.Explore.ExplorerNet.Local != null ? Starfall.Explore.ExplorerNet.Local.Inv : null;
+            if (inv != null && Time.unscaledTime - lastSync > 5f) { lastSync = Time.unscaledTime; Send("sync\u001f" + inv.Credits); }
             bool toggle = Input.GetKeyDown(Key) && (open || !GameInput.Blocked);
             if (toggle) Show(!open);
             else if (open && Input.GetKeyDown(KeyCode.Escape)) Show(false);
@@ -57,7 +63,11 @@ namespace Starfall.Gameplay.Screens
             if (nm.CustomMessagingManager == null || registeredOn == nm.CustomMessagingManager) return;
             registeredOn = nm.CustomMessagingManager;
             if (nm.IsServer) nm.CustomMessagingManager.RegisterNamedMessageHandler(ReqMsg, (sender, reader) => { reader.ReadValueSafe(out string cmd); ServerHandle(sender, cmd); });
-            if (nm.IsClient) nm.CustomMessagingManager.RegisterNamedMessageHandler(ViewMsg, (sender, reader) => { reader.ReadValueSafe(out string v); ClientApply(v); });
+            if (nm.IsClient)
+            {
+                nm.CustomMessagingManager.RegisterNamedMessageHandler(ViewMsg, (sender, reader) => { reader.ReadValueSafe(out string v); ClientApply(v); });
+                nm.CustomMessagingManager.RegisterNamedMessageHandler(GrantMsg, (sender, reader) => { reader.ReadValueSafe(out string g); ClientGrant(g); });
+            }
         }
 
         void Show(bool on)
@@ -103,6 +113,13 @@ namespace Starfall.Gameplay.Screens
             var a = cmd.Split('\u001f');
             switch (a[0])
             {
+                case "sync" when a.Length > 1:
+                    if (int.TryParse(a[1], out int credits))
+                    {
+                        string p = GameplayServer.PlayerId(sender);
+                        qs.Wallet[p] = credits; synced[p] = credits;
+                    }
+                    return;   // no view needed
                 case "accept" when a.Length > 1: qs.Accept(sender, a[1]); break;
                 case "choose" when a.Length > 2:
                     if (EncounterServer.Instance && EncounterServer.Instance.PendingFor(GameplayServer.PlayerId(sender))?.Id == a[1]) EncounterServer.Instance.Choose(sender, a[2]);
@@ -112,6 +129,63 @@ namespace Starfall.Gameplay.Screens
                 case "dismiss" when a.Length > 1: if (CrewServer.Instance) CrewServer.Instance.Dismiss(sender, a[1]); break;
             }
             Reply(sender, BuildView(sender));
+        }
+
+        // ---------- money and items flow into the exploration inventory (the client owns it) ----------
+
+        void ServerTick(NetworkManager nm)
+        {
+            var qs = QuestServer.Instance;
+            if (!qs || qs.Book == null) return;
+            if (!rewardsHooked)
+            {
+                rewardsHooked = true;
+                qs.Book.Rewarded += (player, q, e) => { if (e.Kind == EffectKind.Item && e.Key != null) Grant(player, "item\u001f" + e.Key); };
+            }
+            if (Time.unscaledTime - lastServerTick < 1f) return;
+            lastServerTick = Time.unscaledTime;
+            foreach (var (player, cash) in qs.Wallet)
+            {
+                synced.TryGetValue(player, out int known);
+                if (cash == known) continue;
+                synced[player] = cash;
+                Grant(player, "credits\u001f" + (cash - known));
+            }
+        }
+
+        void Grant(string player, string what)
+        {
+            var nm = NetworkManager.Singleton;
+            foreach (var id in nm.ConnectedClientsIds)
+            {
+                if (GameplayServer.PlayerId(id) != player) continue;
+                if (id == nm.LocalClientId && nm.IsClient) { ClientGrant(what); return; }
+                using var w = new FastBufferWriter(256, Allocator.Temp, 4096);
+                w.WriteValueSafe(what);
+                nm.CustomMessagingManager.SendNamedMessage(GrantMsg, id, w, NetworkDelivery.ReliableSequenced);
+                return;
+            }
+        }
+
+        void ClientGrant(string what)
+        {
+            var en = Starfall.Explore.ExplorerNet.Local;
+            if (en == null || en.Inv == null) return;
+            var a = what.Split('\u001f');
+            if (a.Length < 2) return;
+            if (a[0] == "credits" && int.TryParse(a[1], out int d))
+            {
+                en.Inv.Credits = Mathf.Max(0, en.Inv.Credits + d);
+                en.Inv.Touch();
+            }
+            else if (a[0] == "item")
+            {
+                foreach (var st in Rewards.Resolve(a[1]))
+                {
+                    int got = en.Inv.Add(st);
+                    Starfall.UI.Hud.Toast(got > 0 ? $"Recebeste {st.Name}" + (got > 1 ? $" ×{got}" : "") : $"Inventário cheio: {st.Name} perdeu-se.");
+                }
+            }
         }
 
         static void Line(StringBuilder sb, params string[] cols)
