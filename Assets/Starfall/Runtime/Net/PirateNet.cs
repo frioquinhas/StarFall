@@ -46,6 +46,7 @@ namespace Starfall.Net
         public const float MaxHealth = 100f;
         float health = MaxHealth; float lastHeatToast;
         public float Health => health;
+        public bool Started => started;
         public float Heat { get; private set; }
 
         public override void OnNetworkSpawn()
