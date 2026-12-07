@@ -41,6 +41,8 @@ namespace Starfall.Net
         public bool OnPort => onPort && mode == PirateMode.Free;
 
         PirateModel model;
+        /// <summary>The art thread's animated character, when available (else the simple procedural model).</summary>
+        public Starfall.Art.CharacterArt Character { get; private set; }
         // owner simulation
         PirateMode mode = PirateMode.Free; ShipNet ship; Vector3 pos, vel; Quaternion facing = Quaternion.identity; bool grounded; Body standingOn;
         ShipNet pendingHelm; float pendingSince;
@@ -56,6 +58,12 @@ namespace Starfall.Net
         public bool Started => started;
         public float Heat { get; private set; }
 
+        void DriveCharacter(float speed, bool airborne, bool seated)
+        {
+            if (Character == null) return;
+            Character.Speed = speed; Character.Grounded = !airborne; Character.Seated = seated;
+        }
+
         void OnOriginShift(Vector3 d) { if (mode == PirateMode.Free) pos -= d; if (shownMode == PirateMode.Free) shownPos -= d; }
 
         public override void OnNetworkSpawn()
@@ -64,8 +72,13 @@ namespace Starfall.Net
             FloatingOrigin.Shifted += OnOriginShift;
             if (!Application.isBatchMode)
             {
-                var hue = (OwnerClientId * 0.161f + .02f) % 1f;
-                model = PirateModel.Build(transform, Color.HSVToRGB(hue, .65f, .55f));
+                try { Character = Starfall.Art.ArtLibrary.Character(OwnerClientId % 2 == 0 ? "Pirata" : "Pirata_F", transform); }
+                catch (System.Exception e) { Debug.LogException(e); Character = null; }
+                if (Character == null)
+                {
+                    var hue = (OwnerClientId * 0.161f + .02f) % 1f;
+                    model = PirateModel.Build(transform, Color.HSVToRGB(hue, .65f, .55f));
+                }
             }
             if (IsOwner)
             {
@@ -448,6 +461,7 @@ namespace Starfall.Net
             else transform.SetPositionAndRotation(ship.transform.TransformPoint(pos), ship.transform.rotation * facing);
             float groundSpeed = mode == PirateMode.Deck ? new Vector2(vel.x, vel.z).magnitude : mode == PirateMode.Free && grounded ? vel.magnitude : 0;
             model?.Animate(groundSpeed, !grounded && mode != PirateMode.Helm, Time.deltaTime);
+            DriveCharacter(groundSpeed, !grounded && mode != PirateMode.Helm && mode != PirateMode.Cannon, mode == PirateMode.Helm);
             WriteState(groundSpeed);
         }
 
@@ -488,6 +502,7 @@ namespace Starfall.Net
                 transform.SetPositionAndRotation(no.transform.TransformPoint(shownPos), no.transform.rotation * shownRot);
             else transform.SetPositionAndRotation(shownPos, shownRot);
             model?.Animate(st.Speed, st.Air == 1, dt);
+            DriveCharacter(st.Speed, st.Air == 1, st.Mode == PirateMode.Helm);
         }
     }
 }
