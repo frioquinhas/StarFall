@@ -89,11 +89,11 @@ namespace Starfall.World
                 var s = new SpriteDef { Pos = d * SkyDistance, Size = ang * SkyDistance, Color = c, Twinkle = r.Chance(.25f) ? r.Range(.05f, 1f) : 0, Cell = -1 };
                 (m > .55f ? bright : list).Add(s);
             }
-            var dim = SpriteKit.Material(SpriteKit.Star(32), Color.white, 1f); dim.renderQueue = 2501;   // before rings, atmospheres and clouds
+            var dim = SpriteKit.Material(SpriteKit.Star(32), Color.white, 1f); dim.renderQueue = 2750;   // HDRP pre-refraction queue: before rings, atmospheres and clouds
             SpriteKit.Renderer(skyRoot, "Estrelas", SpriteKit.Build(list), dim);
             // the brightest few get a larger sprite with a soft glint
             for (int i = 0; i < bright.Count; i++) { var b = bright[i]; b.Size *= 2.6f; b.Color *= .9f; bright[i] = b; }
-            var glint = SpriteKit.Material(SpriteKit.Star(128), Color.white, 1f); glint.renderQueue = 2501;
+            var glint = SpriteKit.Material(SpriteKit.Star(128), Color.white, 1f); glint.renderQueue = 2750;
             SpriteKit.Renderer(skyRoot, "Estrelas brilhantes", SpriteKit.Build(bright), glint);
         }
 
@@ -108,7 +108,7 @@ namespace Starfall.World
                 // galaxies are seen away from the band, where the sky is clear
                 d = (d + sys.NebulaBand * Mathf.Sign(Vector3.Dot(d, sys.NebulaBand)) * .6f).normalized;
                 float ang = r.Range(.008f, .03f);
-                var mat = SpriteKit.Material(tex, Color.white, r.Range(.25f, .5f)); mat.renderQueue = 2501;
+                var mat = SpriteKit.Material(tex, Color.white, r.Range(.25f, .5f)); mat.renderQueue = 2750;
                 SpriteKit.Renderer(skyRoot, "Galáxia", SpriteKit.Build(new[] { new SpriteDef { Pos = d * SkyDistance * .98f, Size = ang * SkyDistance, Color = Color.white, Rotation = r.Range(0, 6.28f), Cell = -1 } }), mat);
             }
         }
@@ -122,28 +122,26 @@ namespace Starfall.World
             if (sh != null && sh.isSupported && star.TryGetComponent(out MeshRenderer mr))
             {
                 var m = new Material(sh) { renderQueue = 2990 };
-                m.SetColor("_Color", col); m.SetFloat("_Intensity", 1.9f);
+                m.SetColor("_Color", col); m.SetFloat("_Intensity", 2.6f);
                 mr.sharedMaterial = m;
             }
             var corona = star.Find("Coroa"); if (corona && corona.TryGetComponent(out MeshRenderer coronaR)) coronaR.enabled = false;
             // layered glows: tight bright rim, warm halo, very wide faint bloom
-            var tex = TextureGen.Radial(Color.white, new Color(1, 1, 1, .5f), .15f);
-            var layers = new[] { (1.12f, 1.1f), (1.5f, .55f), (2.6f, .22f), (6f, .07f), (16f, .02f) };
-            var glows = new List<SpriteDef>();
-            foreach (var (size, gain) in layers)
+            // glow layers that start bright right at the limb and fall away smoothly (no rings, no edges)
+            var layers = new[] { (1.5f, 1.2f, .10f), (2.6f, .45f, .22f), (6f, .12f, .45f), (16f, .03f, .8f) };
+            foreach (var (size, gain, width) in layers)
             {
-                var c = Color.Lerp(col, Color.white, size < 2 ? .5f : .1f) * gain; c.a = 1;
-                glows.Add(new SpriteDef { Size = starR * size, Color = c, Cell = -1 });
+                var c = Color.Lerp(col, Color.white, size < 2 ? .45f : .1f) * gain; c.a = 1;
+                var gm = SpriteKit.Material(SpriteKit.Halo(1f / size, width), Color.white, 1f);
+                // a glow layer fades away once the camera is inside it, so a close pass is not a wall of haze
+                SpriteKit.Fade(gm, .55f, 1.1f);
+                SpriteKit.Renderer(star, "Coroa suave", SpriteKit.Build(new[] { new SpriteDef { Size = starR * size, Color = c, Cell = -1 } }, null, starR * 30), gm);
             }
-            var gm = SpriteKit.Material(tex, Color.white, 1f);
-            // a glow layer fades away once the camera is inside it, so a close pass is not a wall of haze
-            SpriteKit.Fade(gm, .55f, 1.1f);
-            SpriteKit.Renderer(star, "Coroa suave", SpriteKit.Build(glows, null, starR * 30), gm);
             // slowly turning streamers, two layers turning opposite ways
             var cr = Rng.Stream(sys.Seed, "corona");
             for (int i = 0; i < 2; i++)
             {
-                var cm = SpriteKit.Material(SpriteKit.Corona(cr, 512, .33f), Color.white, 1f); SpriteKit.Fade(cm, .5f, 1f);
+                var cm = SpriteKit.Material(SpriteKit.Corona(cr, 512, i == 0 ? 1f / 3.2f : 1f / 4.4f), Color.white, 1f); SpriteKit.Fade(cm, .5f, 1f);
                 var c = Color.Lerp(col, Color.white, .25f) * (i == 0 ? .5f : .3f); c.a = 1;
                 var t = SpriteKit.Renderer(star, "Serpentinas da coroa", SpriteKit.Build(new[] { new SpriteDef { Size = starR * (i == 0 ? 3.2f : 4.4f), Color = c, Rotation = i * 1.3f, Cell = -1 } }, null, starR * 30), cm).transform;
                 coronaSpin.Add((cm, t, i == 0 ? .01f : -.006f));

@@ -23,8 +23,9 @@ namespace Starfall.Flight
             }
             if (name == "fx-boost" || name == "fx-cruise" || name == "fx-jump")
             {
-                var me = Starfall.Net.PirateNet.Local;
-                pivot = me ? me.transform.position : Vector3.zero;
+                // open space well above the home ships, looking along +Z (the direction of the fake flight)
+                var Uh = Universe.Instance;
+                pivot = Uh != null && Uh.Ready ? Uh.HomeSpawn(0) + Vector3.up * 3000f : Vector3.zero;
                 FlightFx.DebugFly(Vector3.forward * (name == "fx-boost" ? 700f : name == "fx-cruise" ? 30000f : 200000f), name == "fx-jump");
                 return true;
             }
