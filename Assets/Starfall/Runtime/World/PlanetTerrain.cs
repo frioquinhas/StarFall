@@ -433,6 +433,17 @@ namespace Starfall.World
                     dirs[k] = d; hs[k] = h; V[k] = d * h - origin;
                     UV2[k] = new Vector2(u * metre, v * metre);
                 }
+            // edge stitching: odd border vertices take the mean of their two even neighbours, so this border matches a
+            // neighbour one level coarser (whose edge has only the even vertices) and a same-size neighbour does the same.
+            // Without it a dry fine chunk next to a wet coarse one showed its skirt as a straight sand wall in the sea.
+            for (int t = 1; t < Res; t += 2)
+            {
+                void Stitch(int k, int a, int bb) { hs[k] = (hs[a] + hs[bb]) * .5f; V[k] = dirs[k] * hs[k] - origin; }
+                Stitch(t, t - 1, t + 1);                                   // bottom row
+                Stitch(Res * n + t, Res * n + t - 1, Res * n + t + 1);     // top row
+                Stitch(t * n, (t - 1) * n, (t + 1) * n);                   // left column
+                Stitch(t * n + Res, (t - 1) * n + Res, (t + 1) * n + Res); // right column
+            }
             // normals from neighbouring samples (one step out at the borders, so chunks shade seamlessly)
             for (int j = 0; j < n; j++)
                 for (int i = 0; i < n; i++)
