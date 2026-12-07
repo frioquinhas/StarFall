@@ -108,7 +108,7 @@ Shader "Starfall/Ocean"
         #endif
         {
             PositionInputs pin = GetPositionInput(i.positionCS.xy, _ScreenSize.zw, depth, UNITY_MATRIX_I_VP, UNITY_MATRIX_V);
-            under = max(0.0, (length(pin.positionWS) - dist) * max(ndv, 0.05));
+            under = max(0.0, (length(pin.positionWS) - dist) * max(dot(v, up), 0.05));   // vertical depth
         }
         float shore = 1.0 - saturate(under / 4.0);           // shallows: the last few metres of water toward the beach
         float spec = pow(saturate(dot(r, sun)), 600.0) * 60.0 + pow(saturate(dot(r, sun)), 40.0) * 0.6;
