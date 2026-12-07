@@ -287,12 +287,13 @@ namespace Starfall.Flight
                 fog.color.value = fc;
                 fog.albedo.value = current.Dust ? new Color(.35f, .3f, .45f) : Color.Lerp(current.Core, Color.white, .3f);
                 fog.meanFreePath.value = current.Dust ? 16000f : Mathf.Lerp(10000f, 3500f, k);
+                // dust streams: plain distance fog only, volumetric scattering turned them into a beige wall
+                fog.enableVolumetricFog.value = !current.Dust;
             }
 
-            if (snap) return;
             if (localFog)
             {
-                localFog.enabled = current != null && k > .03f;
+                localFog.enabled = current != null && !current.Dust && k > .03f;
                 if (localFog.enabled)
                 {
                     localFog.transform.position = new Vector3(Mathf.Round(cp.x / FogCell) * FogCell, Mathf.Round(cp.y / FogCell) * FogCell, Mathf.Round(cp.z / FogCell) * FogCell);
@@ -302,6 +303,7 @@ namespace Starfall.Flight
                     localFog.parameters = lp;
                 }
             }
+            if (snap) return;
             // lightning in nebulae
             boltAge += dt;
             flash = Mathf.Max(0, flash - dt * 4f);

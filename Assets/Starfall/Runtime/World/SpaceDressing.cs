@@ -122,7 +122,7 @@ namespace Starfall.World
             if (sh != null && sh.isSupported && star.TryGetComponent(out MeshRenderer mr))
             {
                 var m = new Material(sh) { renderQueue = 2990 };
-                m.SetColor("_Color", col); m.SetFloat("_Intensity", 2.6f);
+                m.SetColor("_Color", col); m.SetFloat("_Intensity", 3.4f);
                 mr.sharedMaterial = m;
             }
             var corona = star.Find("Coroa"); if (corona && corona.TryGetComponent(out MeshRenderer coronaR)) coronaR.enabled = false;
