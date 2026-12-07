@@ -364,7 +364,7 @@ namespace Starfall.Ship
                 keelOutline.Add(new Vector2(4.6f, 0));
                 sm.KeelMat = Mats.LitTransparent(new Color(.05f, .25f, .25f, .85f), null, .9f);
                 Mats.SetEmissive(sm.KeelMat, new Color(.37f, .88f, .78f) * .9f);
-                Add(MeshGen.Extrude(keelOutline, .14f), sm.KeelMat, new Vector3(0, blenderHull ? -1.75f : -1.4f, .2f), Quaternion.Euler(0, 90, 0));
+                if (full) Add(MeshGen.Extrude(keelOutline, .14f), sm.KeelMat, new Vector3(0, blenderHull ? -1.75f : -1.4f, .2f), Quaternion.Euler(0, 90, 0));
                 // the big stern engine: brass-ringed drum with a flared nozzle, plus two small vents
                 if (!blenderHull)
                 {
