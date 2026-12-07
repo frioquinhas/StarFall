@@ -33,7 +33,15 @@ namespace Starfall.World
         readonly List<(Transform t, float size)> billboards = new();
         Mesh rockMesh; Material rockMat; readonly List<Matrix4x4[]> rockBatches = new();
 
-        void Awake() { Instance = this; }
+        void Awake() { Instance = this; FloatingOrigin.Shifted += OnOriginShift; }
+        void OnDestroy() { FloatingOrigin.Shifted -= OnOriginShift; }
+        void OnOriginShift(Vector3 d)
+        {
+            Port?.Shift(d);
+            // instanced asteroid matrices hold world positions
+            foreach (var batch in rockBatches)
+                for (int i = 0; i < batch.Length; i++) { var m = batch[i]; m.m03 -= d.x; m.m13 -= d.y; m.m23 -= d.z; batch[i] = m; }
+        }
 
         /// <summary>The star of this system (null before the system is built).</summary>
         public Body Star => Bodies.Find(b => b.IsStar);
@@ -238,11 +246,13 @@ namespace Starfall.World
             if (!Ready) return;
             var cam = Camera.main; if (!cam) return;
             var cp = cam.transform.position;
-            // the star is at the origin: point the sun from the star toward whoever is looking
-            if (sun) sun.transform.rotation = Quaternion.LookRotation(cp.sqrMagnitude > 1 ? cp.normalized : Vector3.forward);
-            foreach (var (mat, planet) in atmospheres) mat.SetVector("_SunDir", -planet.position.normalized);
+            // point the sun from the star toward whoever is looking (the star moves with the floating origin)
+            var sc = Star != null ? Star.Center : Vector3.zero;
+            var fromStar = cp - sc;
+            if (sun) sun.transform.rotation = Quaternion.LookRotation(fromStar.sqrMagnitude > 1 ? fromStar.normalized : Vector3.forward);
+            foreach (var (mat, planet) in atmospheres) mat.SetVector("_SunDir", -(planet.position - sc).normalized);
             foreach (var (t, size) in billboards) { t.rotation = Quaternion.LookRotation(t.position - cp); t.localScale = Vector3.one * size; }
-            var rp = new RenderParams(rockMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true, worldBounds = new Bounds(Vector3.zero, Vector3.one * 1e7f) };
+            var rp = new RenderParams(rockMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true, worldBounds = new Bounds(sc, Vector3.one * 1e8f) };
             foreach (var b in rockBatches) Graphics.RenderMeshInstanced(rp, rockMesh, 0, b);
         }
 

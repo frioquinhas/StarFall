@@ -155,7 +155,7 @@ namespace Starfall.Gameplay
         }
 
         // Sends a toast to the player's own client (the host included) through PirateNet.ToastRpc.
-        static void Notify(string player, string msg)
+        internal static void Notify(string player, string msg)
         {
             var nm = NetworkManager.Singleton;
             if (nm == null || !nm.IsServer) return;

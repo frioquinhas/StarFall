@@ -14,7 +14,14 @@ namespace Starfall.Net
 
     public struct PirateState : INetworkSerializeByMemcpy
     {
-        public PirateMode Mode; public ulong Ship; public Vector3 Pos; public Quaternion Rot; public float Speed; public byte Air; public sbyte Cannon;
+        public PirateMode Mode; public ulong Ship; public Vector3 Off; public Quaternion Rot; public float Speed; public byte Air; public sbyte Cannon;
+        public Vector3Int Sec;
+        /// <summary>Ship-local on a deck; in open space, this machine's local coordinates (sent as sector + offset). Set Mode first.</summary>
+        public Vector3 Pos
+        {
+            get => Mode == PirateMode.Free ? FloatingOrigin.Decode(Sec, Off) : Off;
+            set { if (Mode == PirateMode.Free) FloatingOrigin.Encode(value, out Sec, out Off); else { Off = value; Sec = default; } }
+        }
     }
 
     [DefaultExecutionOrder(-10)]
@@ -46,11 +53,15 @@ namespace Starfall.Net
         public const float MaxHealth = 100f;
         float health = MaxHealth; float lastHeatToast;
         public float Health => health;
+        public bool Started => started;
         public float Heat { get; private set; }
+
+        void OnOriginShift(Vector3 d) { if (mode == PirateMode.Free) pos -= d; if (shownMode == PirateMode.Free) shownPos -= d; }
 
         public override void OnNetworkSpawn()
         {
             All.Add(this);
+            FloatingOrigin.Shifted += OnOriginShift;
             if (!Application.isBatchMode)
             {
                 var hue = (OwnerClientId * 0.161f + .02f) % 1f;
@@ -63,7 +74,7 @@ namespace Starfall.Net
                 var rig = CameraRig.Instance; if (rig) { rig.Target = transform; rig.CurrentMode = CameraRig.Mode.OnFoot; }
             }
         }
-        public override void OnNetworkDespawn() { All.Remove(this); if (Local == this) Local = null; }
+        public override void OnNetworkDespawn() { FloatingOrigin.Shifted -= OnOriginShift; All.Remove(this); if (Local == this) Local = null; }
 
         // server shows a short notice on this player's screen
         [Rpc(SendTo.Owner)]

@@ -17,7 +17,11 @@ namespace Starfall.Ship
 
         public static void Fire(ShipNet from, ulong shooter, Vector3 pos, Vector3 vel)
         {
-            if (instance == null) { var go = new GameObject("Balas de canhão"); DontDestroyOnLoad(go); instance = go.AddComponent<Cannonballs>(); }
+            if (instance == null)
+            {
+                var go = new GameObject("Balas de canhão"); DontDestroyOnLoad(go); instance = go.AddComponent<Cannonballs>();
+                FloatingOrigin.Shifted += d => { if (instance == null) return; for (int i = 0; i < instance.balls.Count; i++) { var b = instance.balls[i]; b.Pos -= d; instance.balls[i] = b; } };
+            }
             instance.balls.Add(new Ball { From = from, Shooter = shooter, Pos = pos, Vel = vel, Life = Lifetime });
         }
 
@@ -46,7 +50,7 @@ namespace Starfall.Ship
                     if (!done && U != null && U.Ready)
                     {
                         var body = U.Nearest(b.Pos, out float surf);
-                        if (body != null && surf < 0 && b.From != null) { b.From.ImpactFxRpc(b.Pos, false); done = true; }
+                        if (body != null && surf < 0 && b.From != null) { b.From.ImpactFx(b.Pos, false); done = true; }
                     }
                 }
                 if (done) balls.RemoveAt(i); else balls[i] = b;

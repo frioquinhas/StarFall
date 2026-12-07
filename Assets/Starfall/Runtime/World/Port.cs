@@ -73,6 +73,15 @@ namespace Starfall.World
 
         public bool Near(Vector3 p, float range) => (p - Center).sqrMagnitude < range * range;
 
+        /// <summary>Floating origin moved: move every cached position with it.</summary>
+        public void Shift(Vector3 d)
+        {
+            Center -= d;
+            for (int i = 0; i < Platforms.Count; i++) { var p = Platforms[i]; p.Top -= d; Platforms[i] = p; }
+            for (int i = 0; i < Arms.Count; i++) { var a = Arms[i]; a.Item1 -= d; Arms[i] = a; }
+            for (int i = 0; i < Berths.Count; i++) Berths[i] = new Pose(Berths[i].position - d, Berths[i].rotation);
+        }
+
         /// <summary>Solid test for a sphere (ships, flying pirates): pushes it out of the rock, spire and dock arms.</summary>
         public bool PushOut(ref Vector3 p, float r, out Vector3 normal)
         {

@@ -3,6 +3,7 @@
 // Lifeboats are ships too: while docked they hang from a davit of their mother ship and follow it exactly.
 // Cannons are server-authoritative: clients ask to fire, the server simulates the balls and applies hull damage.
 using System.Collections.Generic;
+using Starfall.Flight;
 using Starfall.Gen;
 using Starfall.Ship;
 using Starfall.UI;
@@ -19,7 +20,11 @@ namespace Starfall.Net
     }
     public struct ShipState : INetworkSerializeByMemcpy
     {
-        public Vector3 Pos, Vel; public Quaternion Rot; public float Thrust;
+        public Vector3 Off, Vel; public Quaternion Rot; public float Thrust;
+        public byte Drive; public float DriveLevel;   // ShipDrive tier/phase and level, for remote effects
+        public Vector3Int Sec;                        // floating-origin sector; Off is the offset inside it
+        /// <summary>Position in this machine's local coordinates.</summary>
+        public Vector3 Pos { get => FloatingOrigin.Decode(Sec, Off); set => FloatingOrigin.Encode(value, out Sec, out Off); }
     }
 
     [DefaultExecutionOrder(-20)]
@@ -46,7 +51,9 @@ namespace Starfall.Net
         public Vector3 Velocity => IsOwner ? vel : State.Value.Vel;
         public bool LocalPiloting => IsSpawned && Pilot.Value == NetworkManager.LocalClientId;
         public bool Assist { get; private set; } = true;
-        public bool Cruise { get; private set; }
+        public bool Cruise => Drive.Cruise;
+        /// <summary>Speed tiers and jump drive (Starfall.Flight).</summary>
+        public readonly ShipDrive Drive = new();
         public float Speed => Velocity.magnitude;
         public float ThrustLevel => thrust;
         public bool IsBoat => Spec.Value.Class == (byte)ShipClass.Bote;
@@ -87,7 +94,7 @@ namespace Starfall.Net
             return true;
         }
 
-        public ShipNet DockMother => DockedTo.Value != 0 && NetworkManager != null && NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(DockedTo.Value, out var no) && no.TryGetComponent(out ShipNet m) ? m : null;
+        public ShipNet DockMother => IsSpawned && DockedTo.Value != 0 && NetworkManager != null && NetworkManager.SpawnManager != null && NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(DockedTo.Value, out var no) && no.TryGetComponent(out ShipNet m) ? m : null;
 
         public static ShipNet BoatAt(ShipNet mother, int slot)
         {
@@ -152,7 +159,7 @@ namespace Starfall.Net
         {
             var st = State.Value;
             transform.SetPositionAndRotation(st.Pos, st.Rot);
-            vel = st.Vel; ang = Vector3.zero; stick = Vector2.zero; Cruise = false;
+            vel = st.Vel; ang = Vector3.zero; stick = Vector2.zero; Drive.Reset();
         }
 
         [Rpc(SendTo.Server)]
@@ -218,7 +225,7 @@ namespace Starfall.Net
             {
                 var inp = LocalPiloting ? ReadPilot(dt) : default;
                 Simulate(dt, inp);
-                State.Value = new ShipState { Pos = transform.position, Rot = transform.rotation, Vel = vel, Thrust = thrust };
+                State.Value = new ShipState { Pos = transform.position, Rot = transform.rotation, Vel = vel, Thrust = thrust, Drive = Drive.Packed, DriveLevel = Drive.Level };
             }
             else
             {
@@ -229,6 +236,7 @@ namespace Starfall.Net
                 if ((transform.position - predicted).sqrMagnitude > 400 * 400) transform.position = predicted;
                 transform.rotation = Quaternion.Slerp(transform.rotation, st.Rot, k);
                 thrust = st.Thrust;
+                Drive.ApplyRemote(st.Drive, st.DriveLevel, this);
             }
             AnimateFlames();
         }
@@ -291,7 +299,8 @@ namespace Starfall.Net
                 var muzzle = transform.TransformPoint(c.Muzzle);
                 var bv = Velocity + dir * BallSpeed;
                 Cannonballs.Fire(this, who, muzzle, bv);
-                ShotFxRpc(muzzle, bv);
+                FloatingOrigin.Encode(muzzle, out var ms, out var mo);
+                ShotFxRpc(ms, mo, bv);
             }
         }
 
@@ -299,15 +308,18 @@ namespace Starfall.Net
         {
             lastHit = Time.time;
             Hull.Value = Mathf.Max(0, Hull.Value - damage);
-            ImpactFxRpc(at, true);
+            ImpactFx(at, true);
             ServerShipHit?.Invoke(attacker, this, shooter, damage);
         }
 
+        // world positions in RPCs travel as floating-origin (sector, offset) pairs
         [Rpc(SendTo.Everyone)]
-        void ShotFxRpc(Vector3 muzzle, Vector3 ballVel) { if (!Application.isBatchMode) CannonFx.Shot(muzzle, ballVel); }
+        void ShotFxRpc(Vector3Int sec, Vector3 off, Vector3 ballVel) { if (!Application.isBatchMode) CannonFx.Shot(FloatingOrigin.Decode(sec, off), ballVel); }
 
+        /// <summary>Server: show an impact burst on every client.</summary>
+        public void ImpactFx(Vector3 at, bool hitShip) { FloatingOrigin.Encode(at, out var s, out var o); ImpactFxRpc(s, o, hitShip); }
         [Rpc(SendTo.Everyone)]
-        public void ImpactFxRpc(Vector3 at, bool hitShip) { if (!Application.isBatchMode) CannonFx.Impact(at, hitShip); }
+        void ImpactFxRpc(Vector3Int sec, Vector3 off, bool hitShip) { if (!Application.isBatchMode) CannonFx.Impact(FloatingOrigin.Decode(sec, off), hitShip); }
 
         FlightInput ReadPilot(float dt)
         {
@@ -316,7 +328,8 @@ namespace Starfall.Net
             if (GameInput.Down(KeyCode.Z)) FireRpc(CannonMask(-1), Vector3.zero);
             if (GameInput.Down(KeyCode.C)) FireRpc(CannonMask(1), Vector3.zero);
             if (GameInput.Down(KeyCode.X)) { Assist = !Assist; Hud.Toast(Assist ? "Assistência de voo ligada" : "Voo newtoniano puro: a nave mantém a inércia"); }
-            if (GameInput.Down(KeyCode.J)) { Cruise = !Cruise; Hud.Toast(Cruise ? "Cruzeiro solar: velas abertas para longa distância" : "Cruzeiro desligado"); }
+            if (GameInput.Down(KeyCode.J)) Drive.ToggleCruise(transform);
+            if (GameInput.Down(KeyCode.G)) Drive.ToggleJump(transform);
             var look = GameInput.Look;
             stick = Vector2.ClampMagnitude(stick + look * .04f, 1f);
             stick *= Mathf.Exp(-dt * .8f);
@@ -334,32 +347,34 @@ namespace Starfall.Net
         void Simulate(float dt, FlightInput inp)
         {
             var U = Universe.Instance;
-            if (Disabled) Cruise = false;
-            float k = Config.ShipUnit;
             float turn = Info.Turn;
             ang = Vector3.Lerp(ang, new Vector3(inp.Pitch * 1.1f * turn, inp.Yaw * .9f * turn, inp.Roll * 1.6f * turn), 1 - Mathf.Exp(-dt * 4));
-            transform.rotation = (transform.rotation * Quaternion.Euler(ang * (Mathf.Rad2Deg * dt))).normalized;
+            if (!Drive.Jumping) transform.rotation = (transform.rotation * Quaternion.Euler(ang * (Mathf.Rad2Deg * dt))).normalized;
 
             Body near = null; float surf = float.MaxValue;
             if (U && U.Ready) near = U.Nearest(transform.position, out surf);
-            if (Cruise && near != null && surf < near.Radius * .6f + 1500) { Cruise = false; Hud.Toast("Cruzeiro interrompido: perto de " + near.Name); }
 
-            float acc = Cruise ? 6000 : inp.Boost ? Info.Accel * 2.9f * k : Info.Accel * k;
-            float cap = Cruise ? 60000 : inp.Boost ? Info.Accel * 19 * k : Info.Accel * 4.8f * k;
-            float wantThrust = (inp.Move.z < 0 ? 1 : inp.Move.z > 0 ? -.5f : 0) * (inp.Boost || Cruise ? 1 : .6f);
+            var drv = Drive.Step(dt, new DriveInput { Boost = inp.Boost, Forward = inp.Move.z < 0, Disabled = Disabled }, transform, ref vel,
+                new ShipClassInfoView { Accel = Info.Accel, Turn = Info.Turn }, near, surf, this);
+            float acc = drv.Accel, cap = drv.Cap;
+            bool hot = inp.Boost || Drive.Cruise || Drive.Jumping;
+            float wantThrust = Drive.Jumping ? 1 : (inp.Move.z < 0 || drv.ForceForward ? 1 : inp.Move.z > 0 ? -.5f : 0) * (hot ? 1 : .6f);
             thrust += (wantThrust - thrust) * Mathf.Min(1, dt * 5);
-            var move = Cruise ? new Vector3(0, 0, -1) : inp.Move;
-            vel += transform.rotation * (move * acc) * dt;
-            if (U && U.Ready) vel += U.Gravity(transform.position) * (.5f * dt);
-            if (!Disabled && (Assist || !LocalPiloting))
+            if (!drv.Handled)
             {
-                var local = Quaternion.Inverse(transform.rotation) * vel;
-                float brake = acc * 1.2f * dt;
-                if (move.x == 0) local.x -= Mathf.Sign(local.x) * Mathf.Min(Mathf.Abs(local.x), brake);
-                if (move.y == 0) local.y -= Mathf.Sign(local.y) * Mathf.Min(Mathf.Abs(local.y), brake);
-                if (move.z == 0) local.z -= Mathf.Sign(local.z) * Mathf.Min(Mathf.Abs(local.z), brake);
-                vel = transform.rotation * local;
-                float sp = vel.magnitude; if (sp > cap) vel *= 1 - Mathf.Min(1, dt * 2) * (1 - cap / sp);
+                var move = drv.ForceForward ? new Vector3(0, 0, -1) : inp.Move;
+                vel += transform.rotation * (move * acc) * dt;
+                if (U && U.Ready) vel += U.Gravity(transform.position) * (.5f * dt);
+                if (!Disabled && (Assist || !LocalPiloting))
+                {
+                    var local = Quaternion.Inverse(transform.rotation) * vel;
+                    float brake = acc * 1.2f * dt;
+                    if (move.x == 0) local.x -= Mathf.Sign(local.x) * Mathf.Min(Mathf.Abs(local.x), brake);
+                    if (move.y == 0) local.y -= Mathf.Sign(local.y) * Mathf.Min(Mathf.Abs(local.y), brake);
+                    if (move.z == 0) local.z -= Mathf.Sign(local.z) * Mathf.Min(Mathf.Abs(local.z), brake);
+                    vel = transform.rotation * local;
+                    float sp = vel.magnitude; if (sp > cap) vel *= 1 - Mathf.Min(1, dt * 2) * (1 - cap / sp);
+                }
             }
             var pos = transform.position + vel * dt;
             // stay above surfaces; slow touches become landings
@@ -449,8 +464,23 @@ namespace Starfall.Net
         void AnimateFlames()
         {
             if (Model == null || Model.Flames.Count == 0) return;
-            float th = Disabled || Docked ? 0.001f : Mathf.Max(0, thrust) * (Cruise ? 2.2f : 1.6f) + .2f + Mathf.Sin(Time.time * 40) * .03f;
+            float th = Disabled || Docked ? 0.001f : Drive.Phase == JumpPhase.Travel ? 4.5f + Mathf.Sin(Time.time * 60) * .2f
+                : Mathf.Max(0, thrust) * (Cruise ? 2.2f : 1.6f) + .2f + Drive.Spool * 1.4f + Mathf.Sin(Time.time * 40) * .03f;
             foreach (var f in Model.Flames) f.localScale = new Vector3(1, 1, th);
+            if (Model.Art != null)
+            {
+                // solar sails glow with the starlight they catch (inverse square from the star, gentle curve)
+                var U = Universe.Instance; float light = 1f;
+                if (U != null && U.Ready && U.Star != null)
+                {
+                    var home = U.Bodies.Find(b => b.Planet != null && b.Planet.Index == U.Sys.HomePlanet);
+                    float refD = home != null ? Vector3.Distance(home.Center, U.Star.Center) : 1f;
+                    float d = Mathf.Max(1f, Vector3.Distance(transform.position, U.Star.Center));
+                    light = Mathf.Clamp(Mathf.Sqrt(refD / d), .15f, 2f);
+                }
+                Model.Art.Starlight = light;
+                Model.Art.Throttle = Disabled || Docked ? 0 : Mathf.Clamp01(Mathf.Max(0, thrust) * (Cruise ? 1.4f : 1f));
+            }
         }
 
         public Vector3 HelmWorld => transform.TransformPoint(Model.HelmLocal);
