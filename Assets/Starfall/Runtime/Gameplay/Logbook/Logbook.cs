@@ -126,7 +126,10 @@ namespace Starfall.Gameplay.Screens
                         qs.Wallet[p] = credits + (w - known); synced[p] = credits;
                     }
                     return;   // no view needed
-                case "accept" when a.Length > 1: qs.Accept(sender, a[1]); break;
+                case "accept" when a.Length > 1:
+                    if (a[1].StartsWith(Wars.WarRules.Prefix)) { if (Wars.WarServer.Instance) Wars.WarServer.Instance.Accept(sender, a[1]); }
+                    else qs.Accept(sender, a[1]);
+                    break;
                 case "choose" when a.Length > 2:
                     if (EncounterServer.Instance && EncounterServer.Instance.PendingFor(GameplayServer.PlayerId(sender))?.Id == a[1]) EncounterServer.Instance.Choose(sender, a[2]);
                     else qs.Choose(sender, a[1], a[2]);
@@ -346,6 +349,8 @@ namespace Starfall.Gameplay.Screens
             }
             foreach (var q in qs.Board(clientId))
                 if (!j.Active.Exists(x => x.Id == q.Id)) Line(sb, "B", q.Id, q.Title, q.Briefing, q.Reward.ToString());
+            if (Wars.WarServer.Instance)
+                foreach (var q in Wars.WarServer.Instance.Offers(player)) Line(sb, "B", q.Id, "[Guerra] " + q.Title, q.Briefing, q.Reward.ToString());
             if (enc != null) Line(sb, "E", enc.Id, enc.Title, enc.Briefing, Choices(enc), enc.Current != null ? enc.Current.Options[0].Text : "");
             if (roster != null)
             {
