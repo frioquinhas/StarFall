@@ -183,10 +183,14 @@ namespace Starfall
             // free ships moored near the home world: anyone can walk up and take the helm
             var sys = universe.Sys;
             var home = universe.Bodies.Find(b => b.Planet != null && b.Planet.Index == sys.HomePlanet);
-            foreach (var p in sys.Parked)
+            // most of them moored at the floating port's dock arms, the rest drifting near the planet
+            var port = universe.Port;
+            for (int i = 0; i < sys.Parked.Count; i++)
             {
-                var ps = SpawnShip(new ShipSpec { Class = (byte)p.Class, Faction = (byte)p.Faction, Paint = p.PaintSeed, Name = Fs32(p.Name) },
-                          home.Center + p.Offset * Config.WorldScale, Quaternion.Euler(0, p.Yaw, 0));
+                var p = sys.Parked[i];
+                var pos = home.Center + p.Offset * Config.WorldScale; var rot = Quaternion.Euler(0, p.Yaw, 0);
+                if (port != null && i < Mathf.Min(4, port.Berths.Count)) { pos = port.Berths[i].position; rot = port.Berths[i].rotation; }
+                var ps = SpawnShip(new ShipSpec { Class = (byte)p.Class, Faction = (byte)p.Faction, Paint = p.PaintSeed, Name = Fs32(p.Name) }, pos, rot);
                 SpawnBoats(ps);
             }
         }

@@ -127,7 +127,8 @@ namespace Starfall.UI
                 case PirateMode.Cannon:
                     status = $"{(me.Mode == PirateMode.Cannon ? "Ao canhão" : "A pé")} no convés da <b>{me.Ship.DisplayName}</b> · casco {Mathf.CeilToInt(me.Ship.Hull.Value)}/{Mathf.RoundToInt(me.Ship.MaxHull)} · {where}"; break;
                 default:
-                    status = me.Grounded && me.StandingOn != null ? $"Em terra em <b>{me.StandingOn.Name}</b> · gravidade {me.StandingOn.SurfaceG / 9.8f:0.00} g" : $"No espaço com o jetpack · {where}";
+                    status = me.OnPort ? $"No <b>{U.Port.Name}</b> · as naves atracam nos braços da torre" :
+                             me.Grounded && me.StandingOn != null ? $"Em terra em <b>{me.StandingOn.Name}</b> · gravidade {me.StandingOn.SurfaceG / 9.8f:0.00} g" : $"No espaço com o jetpack · {where}";
                     break;
             }
             statusText.text = status; statusText.supportRichText = true;
@@ -157,7 +158,8 @@ namespace Starfall.UI
             {
                 var p = cam.transform.position;
                 foreach (var b in U.Bodies) { if (b.Name.StartsWith("Lua")) continue; float d = Vector3.Distance(p, b.Center) - b.Radius; if (d > b.Radius * .6f) Mark(b.Center, $"◇ {b.Name}\n{Km(d)}", UiKit.Brass2); }
-                foreach (var s in ShipNet.All) { float d = Vector3.Distance(p, s.transform.position); if (d > 40 && d < 20000 && s != me.Ship) Mark(s.transform.position + s.transform.up * 20, $"{s.DisplayName}\n{Km(d)}", UiKit.Teal); }
+                if (U.Port != null) { float dp = Vector3.Distance(p, U.Port.Center); if (dp > 300) Mark(U.Port.Center + Vector3.up * 520, $"⚓ {U.Port.Name}\n{Km(dp)}", UiKit.Brass2); }
+                foreach (var s in ShipNet.All) { if (s.Docked) continue; float d = Vector3.Distance(p, s.transform.position); if (d > 40 && d < 20000 && s != me.Ship) Mark(s.transform.position + s.transform.up * 20, $"{s.DisplayName}\n{Km(d)}", UiKit.Teal); }
                 foreach (var o in PirateNet.All) { if (o == me) continue; float d = Vector3.Distance(p, o.transform.position); if (d < 3000) Mark(o.transform.position + o.transform.up * 2.3f, o.NickName, Color.white); }
             }
             for (int i = used; i < markers.Count; i++) markers[i].enabled = false;

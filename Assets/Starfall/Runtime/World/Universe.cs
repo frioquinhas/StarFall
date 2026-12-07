@@ -22,6 +22,7 @@ namespace Starfall.World
     {
         public static Universe Instance { get; private set; }
         public StarSystem Sys { get; private set; }
+        public PortLayout Port { get; private set; }
         public readonly List<Body> Bodies = new();
         public bool Ready { get; private set; }
         public float Progress { get; private set; }
@@ -81,6 +82,10 @@ namespace Starfall.World
 
             Status = "A espalhar o cinturão de asteroides…"; Progress = .9f;
             BuildBelt();
+            Status = "A erguer o porto…"; Progress = .95f; yield return null;
+            Port = PortLayout.Compute(Sys);
+            PortBuilder.Build(Port, root);
+            SpaceDressing.Build(Sys, root, starR);
             Ready = true; Progress = 1; Status = "Pronto";
         }
 
@@ -144,6 +149,7 @@ namespace Starfall.World
         // dedicated server: only the bodies that matter for gravity and collisions
         void BuildHeadless()
         {
+            Port = PortLayout.Compute(Sys);
             float WS = Config.WorldScale;
             var star = new GameObject("Estrela").transform; star.SetParent(root, false);
             Bodies.Add(new Body { Name = Sys.Name + " (estrela)", T = star, Radius = Sys.Star.Radius * WS, SurfaceG = 30, IsStar = true });

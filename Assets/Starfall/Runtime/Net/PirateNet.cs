@@ -31,6 +31,7 @@ namespace Starfall.Net
         public string NickName => Nick.Value.ToString();
         public bool Grounded => grounded;
         public Body StandingOn => standingOn;
+        public bool OnPort => onPort && mode == PirateMode.Free;
 
         PirateModel model;
         // owner simulation
@@ -39,7 +40,7 @@ namespace Starfall.Net
         int cannon = -1; float cannonReady;
         public int CannonIndex => cannon;
         public float CannonReload => Mathf.Max(0, cannonReady - Time.time);
-        Quaternion spaceFrame = Quaternion.identity;
+        Quaternion spaceFrame = Quaternion.identity; bool onPort;
         bool started;
 
         public override void OnNetworkSpawn()
@@ -188,12 +189,18 @@ namespace Starfall.Net
             var g = U.Gravity(pos);
             bool nearGround = body != null && !body.IsStar && surf < 0.05f;
             var up = body != null && surf < body.Radius * .5f ? (pos - body.Center).normalized : spaceFrame * Vector3.up;
+            // the floating port has its own gentle gravity over its plaza and dock arms
+            var port = U.Port; float portTop = 0;
+            bool overPort = port != null && port.Near(pos, 1500) && port.Ground(pos, out portTop);
+            onPort = overPort && pos.y <= portTop + .05f;
+            if (overPort) { up = Vector3.up; g = new Vector3(0, -12f, 0); spaceFrame = Quaternion.identity; }
+            if (onPort) { nearGround = true; pos.y = portTop; if (vel.y < 0) vel.y = 0; }
             var mv = GameInput.Move;
 
             if (nearGround)
             {
-                // walking on a planet: gravity points to its centre
-                standingOn = body; grounded = true;
+                // walking on a planet (gravity to its centre) or on the port's decks
+                standingOn = onPort ? null : body; grounded = true;
                 var basis = rig ? rig.MoveBasis : Quaternion.identity;
                 var fwd = Vector3.ProjectOnPlane(basis * Vector3.forward, up).normalized; var right = Vector3.Cross(up, fwd);
                 var want = (fwd * mv.y + right * mv.x); if (want.sqrMagnitude > 1) want.Normalize();
@@ -219,7 +226,8 @@ namespace Starfall.Net
                 if (faceDir.sqrMagnitude > .01f) facing = Quaternion.Slerp(facing, Quaternion.LookRotation(faceDir.normalized, up), dt * 4);
             }
             pos += vel * dt;
-            if (body != null && !body.IsStar)
+            if (overPort && pos.y < portTop && pos.y > portTop - 1.2f) { pos.y = portTop; if (vel.y < 0) vel.y = 0; }
+            if (body != null && !body.IsStar && !onPort)
             {
                 var d = pos - body.Center; float dist = d.magnitude;
                 if (dist < body.Radius) { pos = body.Center + d / dist * body.Radius; float vn = Vector3.Dot(vel, d / dist); if (vn < 0) vel -= d / dist * vn; }
@@ -344,6 +352,7 @@ namespace Starfall.Net
             if (mode == PirateMode.Helm) { rig.CurrentMode = CameraRig.Mode.Ship; rig.Target = ship.transform; rig.ShipLength = 14 * ship.Model.Scale; return; }
             rig.CurrentMode = CameraRig.Mode.OnFoot; rig.Target = transform;
             if (mode == PirateMode.Deck || mode == PirateMode.Cannon) rig.Frame = ship.transform.rotation;
+            else if (onPort) rig.Frame = Quaternion.Slerp(rig.Frame, Quaternion.identity, Time.deltaTime * 4);
             else if (standingOn != null || (Universe.Instance.Nearest(pos, out float s) is Body b && s < b.Radius * .5f && !b.IsStar))
             {
                 var nb = standingOn ?? Universe.Instance.Nearest(pos, out _);

@@ -43,6 +43,7 @@ namespace Starfall.Gen
         public float BeltInner, BeltOuter; public Color[] NebulaPalette; public Vector3 NebulaBand;
         public List<ParkedShip> Parked = new();
         public int HomePlanet;
+        public string PortName; public Vector3 PortOffset; public int PortSeed;   // floating port near the home world (offset in design units)
     }
 
     public static class Colors
@@ -163,6 +164,11 @@ namespace Starfall.Gen
                     Yaw = sr.Range(0, 360), PaintSeed = sr.Int(0, 1 << 20)
                 });
             }
+            var por = Rng.Stream(seed, "port");
+            float pa = -1.3f + por.Range(-.2f, .2f);
+            sys.PortName = "Porto " + Name(por, 2, 3);
+            sys.PortOffset = new Vector3(Mathf.Cos(pa) * (hr * 3.0f + 90), hr * .15f, Mathf.Sin(pa) * (hr * 3.0f + 90));
+            sys.PortSeed = por.Int(0, 1 << 20);
             return sys;
         }
     }
