@@ -348,15 +348,15 @@ namespace Starfall.Net
             Body near = null; float surf = float.MaxValue;
             if (U && U.Ready) near = U.Nearest(transform.position, out surf);
 
-            var d = Drive.Step(dt, new DriveInput { Boost = inp.Boost, Forward = inp.Move.z < 0, Disabled = Disabled }, transform, ref vel,
+            var drv = Drive.Step(dt, new DriveInput { Boost = inp.Boost, Forward = inp.Move.z < 0, Disabled = Disabled }, transform, ref vel,
                 new ShipClassInfoView { Accel = Info.Accel, Turn = Info.Turn }, near, surf, this);
-            float acc = d.Accel, cap = d.Cap;
+            float acc = drv.Accel, cap = drv.Cap;
             bool hot = inp.Boost || Drive.Cruise || Drive.Jumping;
-            float wantThrust = Drive.Jumping ? 1 : (inp.Move.z < 0 || d.ForceForward ? 1 : inp.Move.z > 0 ? -.5f : 0) * (hot ? 1 : .6f);
+            float wantThrust = Drive.Jumping ? 1 : (inp.Move.z < 0 || drv.ForceForward ? 1 : inp.Move.z > 0 ? -.5f : 0) * (hot ? 1 : .6f);
             thrust += (wantThrust - thrust) * Mathf.Min(1, dt * 5);
-            if (!d.Handled)
+            if (!drv.Handled)
             {
-                var move = d.ForceForward ? new Vector3(0, 0, -1) : inp.Move;
+                var move = drv.ForceForward ? new Vector3(0, 0, -1) : inp.Move;
                 vel += transform.rotation * (move * acc) * dt;
                 if (U && U.Ready) vel += U.Gravity(transform.position) * (.5f * dt);
                 if (!Disabled && (Assist || !LocalPiloting))
