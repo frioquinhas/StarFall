@@ -43,8 +43,7 @@ namespace Starfall.Art
 
         public readonly List<Light> Lights = new();
 
-        // Warm lantern pools on deck plus one soft, specular-free fill over the ship, so the hull and deck read
-        // like the film (amber lamplight, never pitch-black shadows) under the game's EV 0 space lighting.
+        // The ship is lit only by its own lanterns (masts, helm, stern, rails) and the nearest sun, as in the film.
         // Kept dim on purpose: Pedro found strong lights blinding.
         void AddLights()
         {
@@ -56,13 +55,49 @@ namespace Starfall.Art
                 Lamp("HelmLamp", helm.position + up * 2.6f * k, new Color(1f, .68f, .38f), 180f * k * k, 10f * k, false);
             if (Markers.TryGetValue("Stern", out var stern))
                 Lamp("SternLamp", stern.position + up * 1.5f * k, new Color(1f, .62f, .32f), 220f * k * k, 9f * k, false);
-            // fill: high over mid-ship, lights deck, sails and hull sides softly, no highlights
-            if (Markers.TryGetValue("Bow", out var bow) && Markers.TryGetValue("Stern", out var st))
-            {
-                var mid = (bow.position + st.position) * .5f + up * 14f * k;
-                var f = Lamp("ShipFill", mid, new Color(.85f, .72f, .62f), 1500f * k * k, 48f * k, false);
-                var hd = f.GetComponent<HDAdditionalLightData>(); if (hd) hd.affectSpecular = false;
-            }
+            // lamps along both rails at the gun ports (the ship lights itself; no fake fill light)
+            foreach (var c in MarkersWithPrefix("Cannon_"))
+                Lamp("RailLamp_" + c.name, c.position + up * 1.3f * k, new Color(1f, .66f, .36f), 120f * k * k, 7f * k, false);
+            AddReflectionProbe(k);
+        }
+
+        // ------------------------------------------------------------------ reflections
+        ReflectionProbe probe;
+        float nextProbe;
+        static int probeSlot;
+
+        // A realtime probe per ship, re-rendered on demand while the camera is near: brass, glass and varnished
+        // wood reflect the ship's own lamps, its sails and the real sky instead of a flat black.
+        void AddReflectionProbe(float k)
+        {
+            var go = new GameObject("ShipReflections");
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = new Vector3(0, 1.5f, 0);
+            probe = go.AddComponent<ReflectionProbe>();
+            var hdp = go.GetComponent<HDAdditionalReflectionData>();
+            if (!hdp) hdp = go.AddComponent<HDAdditionalReflectionData>();
+            hdp.mode = ProbeSettings.Mode.Realtime;
+            hdp.realtimeMode = ProbeSettings.RealtimeMode.OnDemand;
+            probe.mode = ReflectionProbeMode.Realtime;
+            probe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
+            probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.IndividualFaces;
+            probe.resolution = 128;
+            probe.size = new Vector3(9f, 8f, 18f) * 2.5f * k;     // metres, covers hull, deck and lower sails
+            probe.boxProjection = true;
+            probe.importance = 2;
+            nextProbe = Time.time + .3f * (probeSlot++ % 8);   // stagger ships
+        }
+
+        void UpdateProbe()
+        {
+            if (!probe) return;
+            var cam = Camera.main;
+            bool near = cam && (cam.transform.position - transform.position).sqrMagnitude < 350f * 350f;
+            if (probe.enabled != near) probe.enabled = near;
+            if (!near || Time.time < nextProbe) return;
+            nextProbe = Time.time + 2.5f;
+            var hd = probe.GetComponent<HDAdditionalReflectionData>();
+            if (hd) hd.RequestRenderNextUpdate(); else probe.RenderProbe();
         }
 
         Light Lamp(string name, Vector3 worldPos, Color c, float lumen, float range, bool shadows)
@@ -115,6 +150,7 @@ namespace Starfall.Art
 
         void Update()
         {
+            UpdateProbe();
             if (sailMats.Count == 0) return;
             pulse += Time.deltaTime * (.6f + Throttle * 2.4f);
             float target = Mathf.Clamp(Starlight, 0, 2) * (.85f + .15f * Mathf.Sin(pulse * 2f)) + Throttle * .35f;
