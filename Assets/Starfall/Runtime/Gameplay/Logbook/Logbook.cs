@@ -7,6 +7,9 @@ using Starfall.Gameplay.Crews;
 using Starfall.Gameplay.Encounters;
 using Starfall.Gameplay.Quests;
 using Starfall.Gameplay.Speech;
+using Starfall.Gameplay.Trade;
+using Starfall.Net;
+using Starfall.World;
 using Starfall.UI;
 using Unity.Collections;
 using Unity.Netcode;
@@ -30,7 +33,8 @@ namespace Starfall.Gameplay.Screens
         readonly Dictionary<string, int> synced = new();   // server: wallet value the client is known to hold
         bool rewardsHooked;
         float lastServerTick;
-        static readonly string[] Tabs = { "Missões", "Quadro", "Encontro", "Tripulação", "Capitão", "Rumores" };
+        static readonly string[] Tabs = { "Missões", "Quadro", "Encontro", "Tripulação", "Capitão", "Mercado", "Rumores" };
+        readonly Dictionary<string, string> portOf = new();   // server: player -> market location id they are docked at
         GUIStyle title, body, small, button, box;
         CustomMessagingManager registeredOn;
 
@@ -127,6 +131,8 @@ namespace Starfall.Gameplay.Screens
                     break;
                 case "hire" when a.Length > 1: if (CrewServer.Instance) CrewServer.Instance.Hire(sender, a[1]); break;
                 case "dismiss" when a.Length > 1: if (CrewServer.Instance) CrewServer.Instance.Dismiss(sender, a[1]); break;
+                case "buy" when a.Length > 2: Buy(sender, a[1], a[2]); break;
+                case "sold" when a.Length > 2: Sold(sender, a[1], a[2]); break;
                 case "talent" when a.Length > 1:
                     if (Progression.CaptainServer.Instance && int.TryParse(a[1], out int t) && t >= 0 && t < Progression.CaptainRules.TalentCount)
                         Progression.CaptainServer.Instance.Spend(sender, (Progression.Talent)t);
@@ -148,6 +154,7 @@ namespace Starfall.Gameplay.Screens
             }
             if (Time.unscaledTime - lastServerTick < 1f) return;
             lastServerTick = Time.unscaledTime;
+            TrackPorts(qs);
             foreach (var (player, cash) in qs.Wallet)
             {
                 synced.TryGetValue(player, out int known);
@@ -159,6 +166,66 @@ namespace Starfall.Gameplay.Screens
 
         /// <summary>Gives a reward item (by reward id) to a connected player's inventory.</summary>
         internal static void GrantItem(string player, string rewardId) { if (Instance) Instance.Grant(player, "item\u001f" + rewardId); }
+
+        static int Epoch() => (int)(NetworkManager.Singleton.ServerTime.Time / ReputationBook.SecondsPerGameDay);
+
+        void TrackPorts(QuestServer qs)
+        {
+            var u = Universe.Instance;
+            if (!u) return;
+            foreach (var pirate in PirateNet.All)
+            {
+                if (!pirate.IsSpawned) continue;
+                string player = GameplayServer.PlayerId(pirate.OwnerClientId);
+                float surf = float.MaxValue;
+                var b = u.Nearest(pirate.transform.position, out surf);
+                string found = null;
+                if (b != null && b.Planet != null && surf < b.Radius * (QuestServer.ArrivalFactor - 1f))
+                    foreach (var id in qs.LocationsAt(b.Planet.Index))
+                    {
+                        var l = qs.Context.Find(id);
+                        if (l != null && (l.Kind == LocationKind.FloatingPort || l.Kind == LocationKind.Station)) { found = id; break; }
+                    }
+                if (found == null) portOf.Remove(player);
+                else if (!portOf.TryGetValue(player, out var was) || was != found)
+                {
+                    portOf[player] = found;
+                    GameplayServer.Notify(player, $"Mercado de {qs.Context.Find(found)?.Name} aberto · L");
+                }
+            }
+        }
+
+        bool PriceAt(string player, string itemText, out Price price, out int item)
+        {
+            price = default; item = 0;
+            var qs = QuestServer.Instance;
+            if (!portOf.TryGetValue(player, out var market) || !int.TryParse(itemText, out item)) return false;
+            var loc = qs.Context.Find(market);
+            if (loc == null) return false;
+            price = Market.PriceOf(qs.Context.UniverseSeed, market, loc.Controller, (ushort)item, Epoch());
+            return price.Buy > 0;
+        }
+
+        void Buy(ulong sender, string itemText, string countText)
+        {
+            string player = GameplayServer.PlayerId(sender);
+            if (!PriceAt(player, itemText, out var price, out int item) || !int.TryParse(countText, out int n) || n <= 0 || n > 99) return;
+            var qs = QuestServer.Instance;
+            qs.Wallet.TryGetValue(player, out int cash);
+            int cost = price.Buy * n;
+            if (cost > cash) { GameplayServer.Notify(player, $"Faltam {cost - cash} dobrões."); return; }
+            qs.Wallet[player] = cash - cost;
+            Grant(player, $"stack\u001f{item}\u001f{n}");
+        }
+
+        void Sold(ulong sender, string itemText, string countText)
+        {
+            string player = GameplayServer.PlayerId(sender);
+            if (!PriceAt(player, itemText, out var price, out _) || !int.TryParse(countText, out int n) || n <= 0 || n > 999) return;
+            var qs = QuestServer.Instance;
+            qs.Wallet.TryGetValue(player, out int cash);
+            qs.Wallet[player] = cash + price.Sell * n;
+        }
 
         void Grant(string player, string what)
         {
@@ -184,6 +251,11 @@ namespace Starfall.Gameplay.Screens
             {
                 en.Inv.Credits = Mathf.Max(0, en.Inv.Credits + d);
                 en.Inv.Touch();
+            }
+            else if (a[0] == "stack" && a.Length > 2 && ushort.TryParse(a[1], out ushort sid) && int.TryParse(a[2], out int sn))
+            {
+                int got = en.Inv.Add(new Starfall.Explore.ItemStack(sid, sn));
+                if (got < sn) Starfall.UI.Hud.Toast("Sem espaço no inventário para tudo.");
             }
             else if (a[0] == "item")
             {
@@ -245,6 +317,16 @@ namespace Starfall.Gameplay.Screens
                     Line(sb, "T", i.ToString(), Progression.CaptainRules.Label(tl), cs.Rank(tl).ToString(), Progression.CaptainRules.Describe(tl));
                 }
             }
+            if (portOf.TryGetValue(player, out var market))
+            {
+                var loc = qs.Context.Find(market);
+                if (loc != null)
+                {
+                    Line(sb, "N", loc.Name, FactionRules.Get(loc.Controller).Label);
+                    foreach (var p in Market.Listing(qs.Context.UniverseSeed, market, loc.Controller, Epoch()))
+                        Line(sb, "M", p.Item.ToString(), Starfall.Explore.ItemDb.Get(p.Item)?.Name ?? "?", p.Buy.ToString(), p.Sell.ToString());
+                }
+            }
             if (TalkServer.Instance)
                 foreach (var rumour in TalkServer.Instance.Rumours(3, NetworkManager.Singleton.ServerTime.Time)) Line(sb, "U", rumour);
             return sb.ToString();
@@ -303,11 +385,11 @@ namespace Starfall.Gameplay.Screens
             tab = GUILayout.Toolbar(tab, Tabs, button);
             GUILayout.Space(8);
             scroll = GUILayout.BeginScrollView(scroll);
-            string want = tab switch { 0 => "A", 1 => "B", 2 => "E", 3 => "C", 4 => "L", _ => "U" };
+            string want = tab switch { 0 => "A", 1 => "B", 2 => "E", 3 => "C", 4 => "L", 5 => "M", _ => "U" };
             int shown = 0;
             foreach (var r in rows)
             {
-                if (r[0] != want && !(tab == 3 && r[0] == "R") && !(tab == 4 && r[0] == "T")) continue;
+                if (r[0] != want && !(tab == 3 && r[0] == "R") && !(tab == 4 && r[0] == "T") && !(tab == 5 && r[0] == "N")) continue;
                 shown++;
                 GUILayout.BeginVertical(GUI.skin.box);
                 switch (r[0])
@@ -350,6 +432,12 @@ namespace Starfall.Gameplay.Screens
                         if (GUILayout.Button("+", button, GUILayout.Width(40))) Send("talent\u001f" + r[1]);
                         GUILayout.EndHorizontal();
                         break;
+                    case "N":
+                        GUILayout.Label($"Mercado de {r[1]} ({r[2]})", body);
+                        break;
+                    case "M":
+                        DrawMarketRow(r);
+                        break;
                     case "U":
                         GUILayout.Label("“" + r[1] + "”", body);
                         break;
@@ -360,11 +448,34 @@ namespace Starfall.Gameplay.Screens
                 GUILayout.Label(tab switch
                 {
                     0 => "Nenhuma missão ativa. Vê o quadro.", 1 => "O quadro está vazio. Volta amanhã.", 2 => "Nada à vista. O espaço está calmo.",
-                    3 => "Sem tripulação. Procura marinheiros num porto ou estação.", 4 => "A carregar...", _ => "Ninguém fala de nada."
+                    3 => "Sem tripulação. Procura marinheiros num porto ou estação.", 4 => "A carregar...", 5 => "Aproxima-te de um porto ou estação para negociar.", _ => "Ninguém fala de nada."
                 }, small);
             GUILayout.EndScrollView();
             GUILayout.Label("L ou Esc para fechar", small);
             GUILayout.EndArea();
+        }
+
+        void DrawMarketRow(string[] r)
+        {
+            var inv = Starfall.Explore.ExplorerNet.Local != null ? Starfall.Explore.ExplorerNet.Local.Inv : null;
+            if (!ushort.TryParse(r[1], out ushort id) || !int.TryParse(r[3], out int buy) || !int.TryParse(r[4], out int sell)) return;
+            int owned = inv != null ? inv.Count(id) : 0;
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"{r[2]}", body, GUILayout.Width(260));
+            GUILayout.Label($"compra {buy} · venda {sell} · tens {owned}", small, GUILayout.Width(260));
+            if (GUILayout.Button("Comprar", button, GUILayout.Width(90)) && inv != null)
+            {
+                if (inv.Credits >= buy) Send($"buy\u001f{id}\u001f1"); else Starfall.UI.Hud.Toast("Não tens dobrões que cheguem.");
+            }
+            if (GUILayout.Button("Vender", button, GUILayout.Width(90)) && inv != null && owned > 0)
+            {
+                if (inv.TakeId(id, 1)) Send($"sold\u001f{id}\u001f1");
+            }
+            if (GUILayout.Button("Vender tudo", button, GUILayout.Width(110)) && inv != null && owned > 0)
+            {
+                if (inv.TakeId(id, owned)) Send($"sold\u001f{id}\u001f{owned}");
+            }
+            GUILayout.EndHorizontal();
         }
 
         void ChoiceButtons(string questId, string csv)
