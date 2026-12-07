@@ -75,12 +75,28 @@ namespace Starfall.Flight
             return new Color(Mathf.Max(0, l + (c.r - l) * k), Mathf.Max(0, l + (c.g - l) * k), Mathf.Max(0, l + (c.b - l) * k), c.a);
         }
 
+        /// <summary>Glow that peaks at radius `inner` (as a fraction of the sprite) and falls off outward with the given width; flat inside.</summary>
+        public static Texture2D Halo(float inner, float width, int size = 256)
+        {
+            var px = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float u = (x + .5f) / size * 2 - 1, v = (y + .5f) / size * 2 - 1, d = Mathf.Sqrt(u * u + v * v);
+                    float t = Mathf.Max(0, d - inner);
+                    float val = Mathf.Exp(-t / Mathf.Max(.01f, width)) * Mathf.Pow(Mathf.Clamp01(1 - d), 1.5f) / Mathf.Pow(Mathf.Clamp01(1 - inner) + 1e-3f, 1.5f);
+                    px[y * size + x] = Gray(Mathf.Clamp01(val), 0);
+                }
+            return Upload(px, size);
+        }
+
         /// <summary>Soft eclipse-like corona: many faint tapering streamers around a hole the size of the star.</summary>
         public static Texture2D Corona(Rng r, int size = 512, float hole = .3f)
         {
             const int count = 48;
             var len = new float[count]; var wid = new float[count]; var gain = new float[count];
-            for (int i = 0; i < count; i++) { len[i] = r.Range(.45f, 1f); wid[i] = r.Range(.15f, .45f); gain[i] = r.Range(.3f, 1f); }
+            var off = new float[count];
+            for (int i = 0; i < count; i++) { len[i] = r.Range(.25f, 1f); wid[i] = r.Range(.08f, .5f); gain[i] = .15f + .85f * Mathf.Pow(r.Next(), 2.5f); off[i] = r.Range(-.35f, .35f); }
             var px = new Color32[size * size];
             for (int y = 0; y < size; y++)
                 for (int x = 0; x < size; x++)
@@ -88,9 +104,10 @@ namespace Starfall.Flight
                     float u = (x + .5f) / size * 2 - 1, v = (y + .5f) / size * 2 - 1, d = Mathf.Sqrt(u * u + v * v);
                     float a = (Mathf.Atan2(v, u) / (Mathf.PI * 2) + .5f) * count;
                     int i0 = Mathf.FloorToInt(a) % count, i1 = (i0 + 1) % count; float f = a - Mathf.Floor(a);
-                    float t = (d - hole) / (1 - hole); if (t <= 0) { px[y * size + x] = new Color32(0, 0, 0, 0); continue; }
-                    float s0 = Mathf.Exp(-(f * f) / (wid[i0] * .2f)) * gain[i0] * Mathf.Clamp01(1 - t / len[i0]);
-                    float s1 = Mathf.Exp(-((1 - f) * (1 - f)) / (wid[i1] * .2f)) * gain[i1] * Mathf.Clamp01(1 - t / len[i1]);
+                    float t = (d - hole) / (1 - hole); if (t <= 0) t = 0;   // inside the disc: hidden by the star anyway, but no hard edge at the limb
+                    float f0 = f - off[i0], f1 = 1 - f + off[i1];   // streamers sit off-centre in their slots, so the spacing is irregular
+                    float s0 = Mathf.Exp(-(f0 * f0) / (wid[i0] * .2f)) * gain[i0] * Mathf.Clamp01(1 - t / len[i0]);
+                    float s1 = Mathf.Exp(-(f1 * f1) / (wid[i1] * .2f)) * gain[i1] * Mathf.Clamp01(1 - t / len[i1]);
                     float val = (s0 + s1) * Mathf.Pow(1 - Mathf.Clamp01(t), 2) * .8f + Mathf.Exp(-t * 6f) * .5f;
                     px[y * size + x] = Gray(val, 0);
                 }
