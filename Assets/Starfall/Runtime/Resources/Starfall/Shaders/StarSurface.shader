@@ -49,9 +49,9 @@ Shader "Starfall/StarSurface"
         float3 p = i.dirOS * _Scale;
         // granulation: big slow supergranules carrying fine boiling cells with dark orange lanes between them
         float g1 = Fbm(p + float3(t * 0.05, 0, t * 0.03));
-        float3 q = i.dirOS * _Scale * 4.5;
+        float3 q = i.dirOS * _Scale * 3.0;
         float cells = Fbm(q + float3(0, t * 0.12, t * 0.07) + g1 * 2.0);
-        float g = saturate(smoothstep(0.35, 0.7, g1) * 0.45 + smoothstep(0.38, 0.62, cells) * 0.75);
+        float g = saturate(smoothstep(0.3, 0.75, g1) * 0.5 + smoothstep(0.3, 0.72, cells) * 0.6);
         // spots: rare, large, slow, with a softer penumbra
         float s = Fbm(i.dirOS * 3.0 + t * 0.004);
         float spot = smoothstep(0.66, 0.74, s);
