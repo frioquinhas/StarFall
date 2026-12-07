@@ -31,7 +31,24 @@ namespace Starfall.Explore
             var metal = ExploreArt.Metal(spec.Metal, .05f); var wood = ExploreArt.Plain(spec.Wood, .35f); var brass = ExploreArt.Brass();
             float L = spec.BarrelLength;
             var art = ExploreArt.Prefab("Blaster" + spec.Type);
+            GameObject lib = null;
+            if (!art)
+            {
+                // the art thread's Blender weapons, when present: pistols for hand guns, the rifle for long guns
+                string libName = spec.Type is BlasterType.Garrucha or BlasterType.Trovao ? "PistolaBlaster" : "RifleBlaster";
+                try { lib = Starfall.Art.ArtLibrary.Weapon(libName, gun); } catch (System.Exception e) { Debug.LogException(e); }
+            }
             if (art) { var inst = Object.Instantiate(art, gun); muzzle = inst.transform.Find("Boca") ?? inst.transform; }
+            else if (lib)
+            {
+                if (spec.Type == BlasterType.Trovao) lib.transform.localScale = Vector3.one * 1.35f;
+                if (spec.Type == BlasterType.Bacamarte) lib.transform.localScale = new Vector3(1.2f, 1.2f, .85f);
+                var grip = FindDeep(lib.transform, "Grip"); if (grip) lib.transform.localPosition = -Vector3.Scale(grip.localPosition, lib.transform.localScale);
+                muzzle = FindDeep(lib.transform, "Muzzle") ?? lib.transform;
+                // the ether crystal still glows on top so heat shows on every gun
+                crystalMat = new Material(ExploreArt.Glowing(Color.Lerp(spec.Bolt, Color.white, .5f), spec.Bolt, 1.2f));
+                crystalT = ExploreArt.Part(gun, ExploreArt.Crystal(), crystalMat, new Vector3(0, .07f, .08f), Quaternion.Euler(90, 0, 0), new Vector3(.035f, .08f, .035f), false);
+            }
             else
             {
                 // grip, receiver, barrel(s) along +Z
@@ -80,6 +97,13 @@ namespace Starfall.Explore
         }
 
         public void Recoil() { recoil = 1; flash = 1; }
+
+        static Transform FindDeep(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            for (int i = 0; i < t.childCount; i++) { var f = FindDeep(t.GetChild(i), name); if (f) return f; }
+            return null;
+        }
 
         public void Dispose() { if (holder) Object.Destroy(holder.gameObject); }
     }
