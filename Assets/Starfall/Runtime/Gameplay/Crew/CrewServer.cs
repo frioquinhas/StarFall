@@ -58,8 +58,11 @@ namespace Starfall.Gameplay.Crews
             if (now - lastTick < 10) return;
             lastTick = now;
             int today = (int)(now / ReputationBook.SecondsPerGameDay);
+            var online = new HashSet<string>();
+            foreach (var p in Starfall.Net.PirateNet.All) if (p.IsSpawned) online.Add(GameplayServer.PlayerId(p.OwnerClientId));
             foreach (var (player, roster) in Rosters)
             {
+                if (!online.Contains(player)) { roster.LastPaidDay = -1; continue; }   // no wages while the captain is away
                 qs.Wallet.TryGetValue(player, out int wallet);
                 int paid = roster.PayWages(today, ref wallet, log);
                 if (paid > 0 && Progression.CaptainServer.Instance)   // Leadership: part of the wages comes back
