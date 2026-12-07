@@ -159,13 +159,6 @@ namespace Starfall.Explore
             l.gameObject.AddComponent<FadeLight>();
         }
 
-        sealed class FadeLight : MonoBehaviour
-        {
-            Light l; float t0, i0;
-            void Start() { l = GetComponent<Light>(); t0 = Time.time; i0 = l ? l.intensity : 0; }
-            void Update() { float k = 1 - (Time.time - t0) / .45f; if (k <= 0 || !l) { Destroy(gameObject); return; } l.intensity = i0 * k * k; }
-        }
-
         /// <summary>Bolts and sparks flying in open space keep world positions: move them with the origin.</summary>
         public static void OnShift(Vector3 delta)
         {
@@ -179,5 +172,13 @@ namespace Starfall.Explore
             foreach (var s in sparks) Release(s.T);
             bolts.Clear(); sparks.Clear(); lights = 0;
         }
+    }
+
+    /// <summary>Fades a light out over a short time and removes it.</summary>
+    public sealed class FadeLight : MonoBehaviour
+    {
+        Light l; float t0, i0;
+        void Start() { l = GetComponent<Light>(); t0 = Time.time; i0 = l ? l.intensity : 0; }
+        void Update() { float k = 1 - (Time.time - t0) / .45f; if (k <= 0 || !l) { Destroy(gameObject); return; } l.intensity = i0 * k * k; }
     }
 }

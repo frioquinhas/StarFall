@@ -15,8 +15,34 @@ namespace Starfall.Explore
             ContainerKind.Urna => "Urna antiga",
             ContainerKind.Cofre => "Cofre selado",
             ContainerKind.Tesouro => "Arca do tesouro",
+            ContainerKind.Veio => "Veio",
             _ => "Carcaça",
         };
+
+        /// <summary>What a vein on this kind of world is made of.</summary>
+        public static ushort VeinResource(PlanetType t, Rng r) => t switch
+        {
+            PlanetType.Desertico => r.Pick(new[] { ItemDb.Ambar, ItemDb.Ferro, ItemDb.PoMeteoro, ItemDb.Bronze }),
+            PlanetType.Gelado => r.Pick(new[] { ItemDb.Eter, ItemDb.Eter, ItemDb.Ferro, ItemDb.SalNebular }),
+            PlanetType.Vulcanico => r.Pick(new[] { ItemDb.Seiva, ItemDb.Ferro, ItemDb.GasImpulso, ItemDb.PoMeteoro }),
+            PlanetType.Exotico => r.Pick(new[] { ItemDb.Coral, ItemDb.SalNebular, ItemDb.Eter, ItemDb.Cogumelo }),
+            PlanetType.Oceanico => r.Pick(new[] { ItemDb.Coral, ItemDb.Ambar, ItemDb.SalNebular }),
+            PlanetType.Rochoso => r.Pick(new[] { ItemDb.Ferro, ItemDb.Ferro, ItemDb.Eter, ItemDb.Bronze }),
+            _ => r.Pick(new[] { ItemDb.Ferro, ItemDb.Ambar, ItemDb.Cogumelo, ItemDb.FibraVela }),
+        };
+
+        /// <summary>What mining one vein gives: a handful of its resource and, rarely, a gem from deep inside.</summary>
+        public static List<ItemStack> Vein(ulong id, ushort yield, int tier)
+        {
+            var r = new Rng((uint)(id ^ (id >> 32)) * 2246822519u + 3266489917u);
+            var d = ItemDb.Get(yield);
+            int n = d != null && d.Value >= 100 ? r.Int(1, 3) : d != null && d.Value >= 40 ? r.Int(2, 5) : r.Int(4, 9);
+            var list = new List<ItemStack> { new ItemStack(yield, n * (tier >= 2 ? 1 : 1)) };
+            if (r.Chance(.05f)) list.Add(new ItemStack(ItemDb.JoiaNebulosa, 1));
+            if (r.Chance(.006f)) list.Add(new ItemStack(ItemDb.PerolaVazio, 1));
+            if (r.Chance(.08f)) list.Add(new ItemStack(ItemDb.OssoAntigo, 1));   // fossils in the rock
+            return list;
+        }
 
         static ushort ResourceFor(PlanetType t, Rng r) => t switch
         {

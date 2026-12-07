@@ -9,8 +9,8 @@ using UnityEngine;
 
 namespace Starfall.Explore
 {
-    public enum PoiType : byte { Ruinas, Gruta, Posto, Destrocos, Esconderijo, Covil, Ninho, Monolito, Manada, Acampamento }
-    public enum ContainerKind : byte { Caixote, Bau, Urna, Cofre, Tesouro, Carcaca }
+    public enum PoiType : byte { Ruinas, Gruta, Posto, Destrocos, Esconderijo, Covil, Ninho, Monolito, Manada, Acampamento, Jazida }
+    public enum ContainerKind : byte { Caixote, Bau, Urna, Cofre, Tesouro, Carcaca, Veio }
 
     public struct CellKey : System.IEquatable<CellKey>
     {
@@ -22,7 +22,7 @@ namespace Starfall.Explore
         public override string ToString() => $"{Face}:{I}:{J}";
     }
 
-    public sealed class ContainerSpot { public ulong Id; public ContainerKind Kind; public int Tier; public Vector3 Local; public float Yaw; public bool Dig; }
+    public sealed class ContainerSpot { public ulong Id; public ContainerKind Kind; public int Tier; public Vector3 Local; public float Yaw; public bool Dig; public ushort Yield; }   // Yield: the resource a vein gives
     public sealed class CreatureSpot { public ulong Id; public int Species; public Vector3 Local; }
     public sealed class Obstacle { public Vector3 Local; public Vector3 Size; public float Yaw; public bool Round; }   // in the POI's tangent frame; Size.y is the height
 
@@ -34,7 +34,7 @@ namespace Starfall.Explore
         public readonly List<ContainerSpot> Containers = new();
         public readonly List<CreatureSpot> Creatures = new();
         public readonly List<Obstacle> Obstacles = new();   // filled by PoiBuilder.Layout (shared by server and clients)
-        public bool Discoverable => Type != PoiType.Manada;
+        public bool Discoverable => Type != PoiType.Manada && Type != PoiType.Jazida;
     }
 
     public static class PoiGen
@@ -197,6 +197,18 @@ namespace Starfall.Explore
                 var poi = New(PoiType.Manada, Place(.1f, .9f), "Manada de " + herd.Name, herd.Desc, 0, 24);
                 int size = herd.Temper == Temper.Predador ? r.Int(1, 2) : r.Int(2, 5);
                 for (int i = 0; i < size; i++) poi.Creatures.Add(new CreatureSpot { Id = Id(p.Index, k, slot++), Species = herd.Index, Local = Ring(r, 1, 12) });
+                list.Add(poi);
+            }
+            // resource deposits scattered between the sights: veins to mine with E
+            for (int d = r.Int(2, 4); d > 0; d--)
+            {
+                var poi = New(PoiType.Jazida, Place(.05f, .95f), "Jazida", "", 0, 6);
+                ushort yield = LootGen.VeinResource(p.Type, r);
+                for (int v = r.Int(1, 3); v > 0; v--)
+                {
+                    var c = AddBox(poi, ContainerKind.Veio, yield == ItemDb.Eter || yield == ItemDb.Coral || yield == ItemDb.SalNebular ? 2 : 1, v == 1 ? Vector3.zero : Ring(r, 1.5f, 4f));
+                    c.Dig = true; c.Yield = yield;
+                }
                 list.Add(poi);
             }
             return list;

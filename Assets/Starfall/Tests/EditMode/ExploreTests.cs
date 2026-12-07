@@ -81,6 +81,35 @@ namespace Starfall.Tests
         }
 
         [Test]
+        public void EveryWorldHasMineableVeins()
+        {
+            var p = Planet("veios", out float R);
+            int veins = 0;
+            foreach (var poi in PoiGen.Cell("veios", p, R, new CellKey(0, 0, 0)))
+                foreach (var c in poi.Containers)
+                    if (c.Kind == ContainerKind.Veio)
+                    {
+                        veins++;
+                        Assert.IsTrue(c.Dig); Assert.IsNotNull(ItemDb.Get(c.Yield));
+                        var loot = LootGen.Vein(c.Id, c.Yield, c.Tier);
+                        Assert.AreEqual(c.Yield, loot[0].Id); Assert.Greater(loot[0].Count, 0);
+                    }
+            Assert.GreaterOrEqual(veins, 2);
+        }
+
+        [Test]
+        public void CraftingSpendsIngredientsOnlyOnSuccess()
+        {
+            var inv = new Inventory();
+            var kit = Crafting.All.Find(r => r.Makes == ItemDb.KitMedico);
+            Assert.IsFalse(Crafting.Craft(inv, kit, out _));
+            inv.Add(new ItemStack(ItemDb.Seiva, 3)); inv.Add(new ItemStack(ItemDb.FibraVela, 2));
+            Assert.IsTrue(Crafting.Craft(inv, kit, out _));
+            Assert.AreEqual(1, inv.Count(ItemDb.KitMedico)); Assert.AreEqual(1, inv.Count(ItemDb.Seiva)); Assert.AreEqual(0, inv.Count(ItemDb.FibraVela));
+            foreach (var r in Crafting.All) foreach (var (id, _) in r.Needs) Assert.IsNotNull(ItemDb.Get(id));
+        }
+
+        [Test]
         public void BlasterSeedKeepsTypeAndRarity()
         {
             foreach (BlasterType t in System.Enum.GetValues(typeof(BlasterType)))

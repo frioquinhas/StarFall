@@ -22,7 +22,8 @@ namespace Starfall.Explore
         readonly List<Text> markers = new();
         readonly List<(Image bg, Text label)> slots = new();
         int selected = -1; float hitUntil, bannerUntil, loreUntil, hurtA; bool hitKill; bool dirty = true;
-        Button useBtn, dropBtn;
+        Button useBtn, dropBtn, benchBtn;
+        GameObject bench, detail; bool benchOpen; readonly List<(Image bg, Text label)> recipeRows = new();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -110,13 +111,46 @@ namespace Starfall.Explore
             invDetail.supportRichText = true;
             useBtn = UiKit.Btn(det.transform, "Usar", new Vector2(-90, -215), new Vector2(160, 44), () => { ExplorerNet.Local?.Use(selected); dirty = true; });
             dropBtn = UiKit.Btn(det.transform, "Deitar fora", new Vector2(90, -215), new Vector2(160, 44), () => { ExplorerNet.Local?.Drop(selected); selected = -1; dirty = true; }, false);
+            detail = det.gameObject;
+            // the workbench: same place as the detail panel, one row per recipe
+            var bp = UiKit.Panel(p.transform, "Bancada", new Vector2(1, 1), new Vector2(1, 1), new Vector2(-20, -72), new Vector2(370, 500), new Color(.08f, .05f, .02f, .55f));
+            bench = bp.gameObject;
+            for (int i = 0; i < Crafting.All.Count; i++)
+            {
+                int idx = i;
+                var row = UiKit.Panel(bp.transform, "Receita" + i, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -8 - i * 54), new Vector2(354, 50), new Color(1, 1, 1, .06f));
+                var b = row.gameObject.AddComponent<Button>(); b.targetGraphic = row; b.onClick.AddListener(() => CraftAt(idx));
+                var l = UiKit.Label(row.transform, "", 13, UiKit.Ink, TextAnchor.MiddleLeft, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(-16, -4));
+                l.supportRichText = true;
+                recipeRows.Add((row, l));
+            }
+            bench.SetActive(false);
+            benchBtn = UiKit.Btn(p.transform, "Bancada", new Vector2(325, -290), new Vector2(220, 40), () => { benchOpen = !benchOpen; dirty = true; }, false);
             inv.SetActive(false);
+        }
+
+        void CraftAt(int i)
+        {
+            var me = ExplorerNet.Local; if (me == null || me.Inv == null || i < 0 || i >= Crafting.All.Count) return;
+            var r = Crafting.All[i];
+            if (Crafting.Craft(me.Inv, r, out var why)) { Hud.Toast($"Fabricaste: {r.Name}."); Sfx.Play(Sfx.Clip.Equip, me.transform.position, .6f, 1.2f); }
+            else { Hud.Toast(why); Sfx.Play(Sfx.Clip.Click, me.transform.position, .5f); }
+            dirty = true;
         }
 
         void RefreshInventory()
         {
             var me = ExplorerNet.Local; if (me == null || me.Inv == null) return;
             var inventory = me.Inv;
+            bench.SetActive(benchOpen); detail.SetActive(!benchOpen);
+            benchBtn.GetComponentInChildren<Text>().text = benchOpen ? "Ver objeto" : "Bancada (fabricar)";
+            if (benchOpen)
+                for (int i = 0; i < recipeRows.Count; i++)
+                {
+                    var r = Crafting.All[i]; bool ok = Crafting.CanCraft(inventory, r);
+                    recipeRows[i].bg.color = ok ? new Color(.85f, .64f, .25f, .35f) : new Color(1, 1, 1, .05f);
+                    recipeRows[i].label.text = $"<b>{r.Name}</b>\n<size=11>{Crafting.NeedsText(inventory, r)}</size>";
+                }
             invTitle.text = $"Porão do pirata   ·   {inventory.Credits:N0} dobrões   ·   {inventory.Weight:0.0}/{inventory.MaxWeight:0} kg";
             for (int i = 0; i < slots.Count; i++)
             {

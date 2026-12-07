@@ -8,8 +8,8 @@ namespace Starfall.Explore
 {
     public sealed class ContainerView : MonoBehaviour
     {
-        public ulong Id; public ContainerKind Kind; public int Tier; public bool Dig; public bool Opened;
-        public string Label => LootGen.Label(Kind);
+        public ulong Id; public ContainerKind Kind; public int Tier; public bool Dig; public bool Opened; public ushort Yield;
+        public string Label => Kind == ContainerKind.Veio && ItemDb.Get(Yield) != null ? "Veio de " + ItemDb.Get(Yield).Name.ToLowerInvariant() : LootGen.Label(Kind);
         Transform lid, glint; Light light; float openT; bool buried; Vector3 restLocal, lidPos;
 
         public static Color TierColor(int tier) => tier switch { 1 => new Color(1f, .92f, .7f), 2 => new Color(.5f, 1f, .6f), 3 => new Color(.55f, .75f, 1f), _ => new Color(1f, .7f, .25f) };
@@ -17,7 +17,7 @@ namespace Starfall.Explore
         public static ContainerView Build(Transform parent, Vector3 local, Quaternion rot, ContainerSpot spot, Material stone)
         {
             var go = new GameObject(LootGen.Label(spot.Kind)); go.transform.SetParent(parent, false); go.transform.SetLocalPositionAndRotation(local, rot);
-            var v = go.AddComponent<ContainerView>(); v.Id = spot.Id; v.Kind = spot.Kind; v.Tier = spot.Tier; v.Dig = spot.Dig;
+            var v = go.AddComponent<ContainerView>(); v.Id = spot.Id; v.Kind = spot.Kind; v.Tier = spot.Tier; v.Dig = spot.Dig; v.Yield = spot.Yield;
             var t = go.transform; var r = new Rng((uint)spot.Id);
             var wood = ExploreArt.Wood(); var brass = ExploreArt.Brass();
             var art = ExploreArt.Prefab("Contentor" + spot.Kind);
@@ -55,6 +55,29 @@ namespace Starfall.Explore
                     v.lid = ExploreArt.Part(t, ExploreArt.Sphere(), clay, new Vector3(0, 1.06f, 0), Quaternion.identity, new Vector3(.36f, .14f, .36f));
                     break;
                 }
+                case ContainerKind.Veio:
+                {
+                    // a weathered boulder split open by a cluster of the resource; mining shrinks the cluster away
+                    var def = ItemDb.Get(spot.Yield); var tint = def != null ? def.Tint : Color.gray;
+                    bool glows = spot.Yield is ItemDb.Eter or ItemDb.Coral or ItemDb.SalNebular or ItemDb.Ambar or ItemDb.Seiva or ItemDb.Cogumelo or ItemDb.GasImpulso;
+                    var ore = glows ? ExploreArt.Glowing(Color.Lerp(tint, Color.white, .25f), tint, spot.Yield == ItemDb.Ambar ? .5f : .9f)
+                                    : ExploreArt.Metal(Color.Lerp(tint, new Color(.3f, .4f, .55f), .3f), .1f);
+                    float s = r.Range(.9f, 1.4f);
+                    ExploreArt.Part(t, ExploreArt.Rock(r.Int(0, 3)), stone, new Vector3(0, .35f * s, 0), Quaternion.Euler(r.Range(-10, 10), r.Range(0, 360), r.Range(-10, 10)), new Vector3(1.5f, 1f, 1.3f) * s);
+                    var cluster = new GameObject("Tampa").transform; cluster.SetParent(t, false);
+                    int n = r.Int(4, 8);
+                    for (int i = 0; i < n; i++)
+                    {
+                        float a = r.Range(0, Mathf.PI * 2), d = r.Range(.1f, .6f) * s;
+                        var pos = new Vector3(Mathf.Cos(a) * d, r.Range(.35f, .8f) * s, Mathf.Sin(a) * d);
+                        var rot = Quaternion.Euler(r.Range(-35, 35), r.Range(0, 360), r.Range(-35, 35));
+                        float h = r.Range(.35f, .9f) * s, w = h * r.Range(.25f, .4f);
+                        ExploreArt.Part(cluster, ExploreArt.Crystal(), ore, pos, rot, new Vector3(w, h, w), false);
+                    }
+                    if (glows) v.light = ExploreArt.PointLight(t, new Vector3(0, 1.1f, 0), tint, 18, 4.5f);
+                    v.lid = cluster;
+                    break;
+                }
                 case ContainerKind.Cofre:
                 {
                     var steel = ExploreArt.Metal(new Color(.32f, .34f, .38f), .25f);
@@ -66,13 +89,13 @@ namespace Starfall.Explore
                     break;
                 }
             }
-            if (spot.Dig)
+            if (spot.Dig && spot.Kind != ContainerKind.Veio)
             {
                 // buried: only the mound shows until it is dug up
                 v.buried = true; t.localPosition = local - local.normalized * .9f;
             }
             v.restLocal = local; if (v.lid) v.lidPos = v.lid.localPosition;
-            v.glint = ExploreArt.Glint(t, new Vector3(0, spot.Dig ? 1.6f : 1.4f, 0), TierColor(spot.Tier) * 1.2f, spot.Tier >= 3 ? .9f : .6f);
+            if (spot.Kind != ContainerKind.Veio) v.glint = ExploreArt.Glint(t, new Vector3(0, spot.Dig ? 1.6f : 1.4f, 0), TierColor(spot.Tier) * 1.2f, spot.Tier >= 3 ? .9f : .6f);
             if (spot.Tier >= 3) v.light = ExploreArt.PointLight(t, new Vector3(0, 1f, 0), TierColor(spot.Tier), 12, 5);
             return v;
         }
@@ -101,6 +124,7 @@ namespace Starfall.Explore
             {
                 case ContainerKind.Bau: case ContainerKind.Tesouro: lid.localRotation = Quaternion.Euler(-105 * k, 0, 0); break;
                 case ContainerKind.Cofre: lid.localRotation = Quaternion.Euler(0, -100 * k, 0); break;
+                case ContainerKind.Veio: lid.localScale = Vector3.one * Mathf.Max(.001f, 1 - k); if (light) light.enabled = false; break;
                 default: lid.localPosition = lidPos + new Vector3(.25f, .05f, 0) * k; lid.localRotation = Quaternion.Euler(0, 0, 25 * k); break;
             }
         }
