@@ -6,6 +6,7 @@ using Starfall.Gen;
 using Starfall.Gameplay;
 using Starfall.Gameplay.Encounters;
 using Starfall.Gameplay.Quests;
+using EncounterKind = Starfall.Gameplay.Encounters.EncounterKind;
 
 namespace Starfall.Tests
 {
