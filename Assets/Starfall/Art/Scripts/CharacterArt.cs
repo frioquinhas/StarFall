@@ -13,6 +13,10 @@ namespace Starfall.Art
         static Dictionary<string, AnimationClip> clips;
         PlayableGraph graph;
         AnimationMixerPlayable mixer;
+        AnimationLayerMixerPlayable layers;   // 0 = full body, 1 = upper body (pistol aim while moving)
+        AnimationClipPlayable upperClip;
+        float upperW;
+        bool jumping; float airTime;
         readonly List<string> names = new();
         readonly List<float> weights = new();
         int current = -1;
@@ -21,7 +25,8 @@ namespace Starfall.Art
         /// <summary>Horizontal speed in m/s (picks idle, walk, jog or sprint).</summary>
         public float Speed;
         public bool Grounded = true;
-        public bool Aiming;          // pistol idle/aim pose
+        public bool Aiming;          // a gun is drawn: pistol idle pose when standing still
+        public bool AimHeld;         // actively aiming: arms keep the aim pose while the legs walk/run
         public bool Swimming;
         public bool Seated;          // at the helm
         public Transform RightHand { get; private set; }
@@ -75,7 +80,25 @@ namespace Starfall.Art
                 mixer.SetInputWeight(i, 0);
                 names.Add(kv.Key); weights.Add(0); i++;
             }
-            output.SetSourcePlayable(mixer);
+            // upper-body layer: spine_02 and everything above it (arms, neck, head) can take the pistol pose while
+            // the legs keep the locomotion clip
+            layers = AnimationLayerMixerPlayable.Create(graph, 2);
+            graph.Connect(mixer, 0, layers, 0); layers.SetInputWeight(0, 1);
+            if (all.TryGetValue("Pistol_Idle_Loop", out var aimClip))
+            {
+                upperClip = AnimationClipPlayable.Create(graph, aimClip);
+                graph.Connect(upperClip, 0, layers, 1); layers.SetInputWeight(1, 0);
+                var mask = new AvatarMask();
+                mask.AddTransformPath(rig, true);
+                for (int m = 0; m < mask.transformCount; m++)
+                {
+                    string path = mask.GetTransformPath(m);
+                    bool upper = ("/" + path + "/").Contains("/spine_02/");
+                    mask.SetTransformActive(m, upper);
+                }
+                layers.SetLayerMaskFromAvatarMask(1, mask);
+            }
+            output.SetSourcePlayable(layers);
             graph.Play();
             Play("Idle_Loop", 0);
         }
@@ -92,14 +115,14 @@ namespace Starfall.Art
         int Index(string clip) => names.IndexOf(clip);
 
         /// <summary>Cross-fade to a clip by name (e.g. "Sword_Attack", "Pistol_Shoot", "Interact", "Death01").</summary>
-        public void Play(string clip, float fade = .2f, bool oneShot = false)
+        public void Play(string clip, float fade = .2f, bool oneShot = false, float maxLength = 0)
         {
             int k = Index(clip);
             if (k < 0) return;
             if (k != current || oneShot) mixer.GetInput(k).SetTime(0);
             current = k; fadeTime = Mathf.Max(.01f, fade);
             if (fade <= .01f) Snap();
-            if (oneShot) { oneShotLeft = Clips[clip].length - fade; }
+            if (oneShot) { oneShotLeft = Clips[clip].length - fade; if (maxLength > 0) oneShotLeft = Mathf.Min(oneShotLeft, maxLength); }
         }
         float fadeTime = .2f;
 
@@ -114,9 +137,8 @@ namespace Starfall.Art
         {
             if (Seated) return "Driving_Loop";
             if (Swimming) return Speed > .5f ? "Swim_Fwd_Loop" : "Swim_Idle_Loop";
-            if (!Grounded) return "Jump_Loop";
-            if (Aiming) return "Pistol_Idle_Loop";
-            if (Speed < .2f) return "Idle_Loop";
+            if (!Grounded && airTime > .12f) return "Jump_Loop";
+            if (Speed < .2f) return Aiming ? "Pistol_Idle_Loop" : "Idle_Loop";
             if (Speed < 2.4f) return "Walk_Loop";
             if (Speed < 5.2f) return "Jog_Fwd_Loop";
             return "Sprint_Loop";
@@ -125,6 +147,15 @@ namespace Starfall.Art
         void Update()
         {
             if (!graph.IsValid()) return;
+            // jump take-off and landing as short one-shots around the airborne loop
+            // (debounced: a frame or two off the ground on a slope or a rocking deck is not a jump)
+            airTime = Grounded ? 0 : airTime + Time.deltaTime;
+            bool free = !Seated && !Swimming;
+            if (!jumping && airTime > .12f && free) { jumping = true; Play("Jump_Start", .1f, true, .25f); }
+            else if (jumping && Grounded) { jumping = false; if (free) Play("Jump_Land", .08f, true, Speed > .5f ? .12f : .3f); }
+            bool moving = Speed >= .2f && Grounded && !Seated && !Swimming;
+            upperW = Mathf.MoveTowards(upperW, AimHeld && moving && upperClip.IsValid() ? 1 : 0, Time.unscaledDeltaTime * 6f);
+            if (layers.IsValid()) layers.SetInputWeight(1, upperW);
             if (oneShotLeft > 0) oneShotLeft -= Time.deltaTime;
             else
             {

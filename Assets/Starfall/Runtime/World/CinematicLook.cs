@@ -50,7 +50,7 @@ namespace Starfall.World
             fill = fillLight; sunLight = sun;
             // softer, cooler light balance: Universe's camera light (45 klm) and 3x indirect boost flattened every
             // shadow and blew out the ground near the camera; the fill turns cool blue-violet against the warm sun
-            if (fill) { fill.color = new Color(.5f, .56f, .92f); fill.intensity = .8f; fillColor = fill.color; fillIntensity = fill.intensity; }
+            if (fill) { fill.color = new Color(.5f, .56f, .92f); fill.intensity = 0f; fillColor = fill.color; fillIntensity = 0f; }
             foreach (var l in transform.parent.GetComponentsInChildren<Light>(true))
                 if (l.type == LightType.Point && l.name.StartsWith("Luz da c")) { camFill = l; camFill.color = new Color(1f, .86f, .7f); }
             prof.TryGet(out indirect);
@@ -148,7 +148,9 @@ namespace Starfall.World
                 }
             }
             if (indirect != null) indirect.indirectDiffuseLightingMultiplier.value = Mathf.Lerp(1.6f, 1f, dayAir);
-            if (camFill) camFill.intensity = Mathf.Lerp(9000f, 1500f, dayAir);
+            // Pedro (2026-12-07): ships are lit only by their own lamps and the nearest star; no camera light,
+            // no fake space fill. Only a planet's sky still lights things from above inside its air.
+            if (camFill) { camFill.intensity = 0; camFill.enabled = false; }
             // the shadowless fill becomes the sky light: from overhead (a little off-vertical so shapes read), tinted
             // with the air by day and a deep moonlit blue at night, so the ground is never pitch black
             if (fill)
@@ -164,6 +166,7 @@ namespace Starfall.World
                     fill.intensity = Mathf.Lerp(fillIntensity, Mathf.Lerp(.9f, 1.1f, day), air);
                 }
                 else { fill.color = fillColor; fill.intensity = fillIntensity; }
+                fill.enabled = fill.intensity > .001f;
             }
             // haze (display colour, the pass runs after tone mapping): pale air tint by day, deep violet at night
             var dayHaze = Color.Lerp(tint, new Color(.95f, .88f, .8f), .55f);

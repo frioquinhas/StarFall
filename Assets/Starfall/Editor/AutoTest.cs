@@ -172,7 +172,9 @@ namespace Starfall.EditorTools
                     var shots = Shots(lines);
                     int i = SessionState.GetInt("sf_at_shot", 0);
                     if (i >= shots.Count) { Finish(id, "ok"); return; }
-                    if (now - phaseStart < .6) return;
+                    // "gap 0.1" in the request: shots this far apart (frame sequences for animation checks)
+                    double gap = double.TryParse(Arg(lines, "gap") ?? ".6", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gp) ? gp : .6;
+                    if (now - phaseStart < gap) return;
                     // ground shots: park the camera first and give the terrain LOD a few seconds to stream in
                     if (shots[i].Target == "ground" && SessionState.GetInt("sf_at_posed", -1) != i)
                     {

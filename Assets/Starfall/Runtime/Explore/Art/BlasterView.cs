@@ -127,7 +127,8 @@ namespace Starfall.Explore
             var ch = pirate != null ? pirate.Character : null;
             if (ch != null)
             {
-                ch.Aiming = gun != null;   // the pistol idle/aim pose whenever a gun is drawn
+                ch.Aiming = gun != null;   // the pistol idle pose when standing with a gun drawn
+                ch.AimHeld = gun != null && aiming;   // arms keep aiming while the legs walk/run
                 if (ch.RightHand != null && gun != null)
                 {
                     // orient from the visible model (it may face differently from the network root), then sit in the hand

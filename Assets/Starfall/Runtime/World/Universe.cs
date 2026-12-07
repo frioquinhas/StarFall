@@ -253,7 +253,7 @@ namespace Starfall.World
             var cgo = new GameObject("Luz da câmara"); cgo.transform.SetParent(root, false);
             camFill = cgo.AddComponent<Light>(); camFill.type = LightType.Point;
             if (!cgo.TryGetComponent<HDAdditionalLightData>(out var cd)) cd = cgo.AddComponent<HDAdditionalLightData>(); cd.affectsVolumetric = false;
-            camFill.color = new Color(1f, .82f, .62f); camFill.intensity = 45000f; camFill.range = 450f; camFill.shadows = LightShadows.None;
+            camFill.color = new Color(1f, .82f, .62f); camFill.intensity = 45000f; camFill.range = 450f; camFill.shadows = LightShadows.None; camFill.enabled = false;   // no camera light (Pedro): ships use their own lamps
 
             var vgo = new GameObject("Volume pintado"); vgo.transform.SetParent(root, false);
             volume = vgo.AddComponent<Volume>(); volume.isGlobal = true; volume.priority = 50;
@@ -292,7 +292,6 @@ namespace Starfall.World
             var fromStar = cp - sc;
             var sunDir = fromStar.sqrMagnitude > 1 ? fromStar.normalized : Vector3.forward;
             if (sun) sun.transform.rotation = Quaternion.LookRotation(sunDir);
-            if (fill) fill.transform.rotation = Quaternion.LookRotation(-sunDir + Vector3.down * .35f);
             if (camFill) camFill.transform.position = cp + sunDir * 25f + cam.transform.up * 12f;
             foreach (var (mat, planet) in atmospheres) mat.SetVector("_SunDir", -(planet.position - sc).normalized);
             // on a planet's day side the sky dome, bright ground and the space-tuned fill lights add up to a washed-out
@@ -308,19 +307,10 @@ namespace Starfall.World
                     dayAir = day * (1 - Mathf.SmoothStep(0, 1, nalt / (nb.Radius * .3f)));
                     skyUp = nup;
                 }
-                // under a day sky the HDRI ambient is still black space: a shadowless sky light from straight above
-                // stands in for it, so shadowed slopes and valleys read blue-grey instead of black
-                if (fill)
-                {
-                    var nightRot = Quaternion.LookRotation(-sunDir + Vector3.down * .35f);
-                    fill.transform.rotation = dayAir > 0 ? Quaternion.Slerp(nightRot, Quaternion.LookRotation(-skyUp), dayAir) : nightRot;
-                    fill.color = Color.Lerp(new Color(.62f, .5f, .78f), new Color(.6f, .74f, 1f), dayAir);
-                    fill.intensity = Mathf.Lerp(.5f, 1.5f, dayAir);
-                }
+                // fill/sky light and the camera light belong to CinematicLook (ships: own lamps + nearest star only)
                 grade.postExposure.value = Mathf.Lerp(-.15f, -.75f, dayAir);
                 grade.contrast.value = Mathf.Lerp(6f, 16f, dayAir);
                 indirect.indirectDiffuseLightingMultiplier.value = Mathf.Lerp(3f, 1.4f, dayAir);
-                if (camFill) camFill.intensity = Mathf.Lerp(45000f, 12000f, dayAir);
             }
             // the cloud shell is a painted sphere: from close by it would be a flat blurry sheet, so it thins out as the
             // camera comes down to it and is gone below it (the sky dome takes over down there)
