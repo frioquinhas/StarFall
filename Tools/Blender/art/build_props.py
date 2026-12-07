@@ -245,7 +245,7 @@ def asteroid_base(r=14.0, seed=5):
     for k in range(9):
         th = k * 2 * math.pi / 9 + rnd.uniform(0, .4)
         pts = [fn(th / (2 * math.pi), f / 12) * 1.004 for f in range(1, 12)]
-        b.tube(pts, .12, "SFA_EngineCore", seg=5, radii=[.22 * (1 - i / 12) + .04 for i in range(11)])
+        b.tube(pts, .12, "SFA_Lantern", seg=5, radii=[.22 * (1 - i / 12) + .04 for i in range(11)])
     return b
 
 
