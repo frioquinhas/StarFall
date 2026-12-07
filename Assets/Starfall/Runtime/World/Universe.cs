@@ -308,7 +308,7 @@ namespace Starfall.World
                     skyUp = nup;
                 }
                 // fill/sky light and the camera light belong to CinematicLook (ships: own lamps + nearest star only)
-                grade.postExposure.value = Mathf.Lerp(-.15f, -.75f, dayAir);
+                grade.postExposure.value = Mathf.Lerp(-.15f, -.45f, dayAir);
                 grade.contrast.value = Mathf.Lerp(6f, 16f, dayAir);
                 indirect.indirectDiffuseLightingMultiplier.value = Mathf.Lerp(3f, 1.4f, dayAir);
             }

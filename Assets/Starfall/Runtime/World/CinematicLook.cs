@@ -25,7 +25,7 @@ namespace Starfall.World
         IndirectLightingController indirect;
         bool castersFixed;
         Color haze; float hazeDensity;
-        Fog dayFog; WhiteBalance dayWb;
+        Fog dayFog; WhiteBalance dayWb; Color sunBase;
 
         // tuning (kept as fields so they are easy to tweak from the inspector while playing)
         [Range(0, 1)] public float brush = .55f;
@@ -49,7 +49,7 @@ namespace Starfall.World
 
         void Configure(Light sun, Light fillLight)
         {
-            fill = fillLight; sunLight = sun;
+            fill = fillLight; sunLight = sun; if (sun) sunBase = sun.color;
             // softer, cooler light balance: Universe's camera light (45 klm) and 3x indirect boost flattened every
             // shadow and blew out the ground near the camera; the fill turns cool blue-violet against the warm sun
             if (fill) { fill.color = new Color(.5f, .56f, .92f); fill.intensity = 0f; fillColor = fill.color; fillIntensity = 0f; }
@@ -175,7 +175,7 @@ namespace Starfall.World
                     var side = Vector3.Cross(up, Vector3.right); if (side.sqrMagnitude < .01f) side = Vector3.Cross(up, Vector3.forward);
                     var skyDir = Quaternion.LookRotation(-up + side.normalized * .45f);
                     fill.transform.rotation = Quaternion.Slerp(fill.transform.rotation, skyDir, air);
-                    var dayTint = Color.Lerp(tint, new Color(.75f, .82f, 1f), .5f);
+                    var dayTint = Color.Lerp(tint, new Color(.92f, .94f, .78f), .7f);   // warm green-gold sky light, not cold blue
                     var nightTint = new Color(.38f, .45f, .95f);
                     fill.color = Color.Lerp(fillColor, Color.Lerp(nightTint, dayTint, day), air);
                     fill.intensity = Mathf.Lerp(fillIntensity, Mathf.Lerp(.9f, 1.6f, day), air);
@@ -184,7 +184,7 @@ namespace Starfall.World
                 fill.enabled = fill.intensity > .001f;
             }
             // haze (display colour, the pass runs after tone mapping): pale air tint by day, deep violet at night
-            var dayHaze = Color.Lerp(tint, new Color(.95f, .88f, .8f), .55f);
+            var dayHaze = Color.Lerp(tint, new Color(1f, .86f, .62f), .72f);   // golden aerial haze by day
             var nightHaze = new Color(.09f, .09f, .2f);
             haze = Color.Lerp(nightHaze, dayHaze, day); haze.a = air * Mathf.Lerp(.55f, .8f, day);
             hazeDensity = 1f / 2600f;
@@ -197,6 +197,8 @@ namespace Starfall.World
                 var fc = Color.Lerp(tint, new Color(.86f, .9f, .98f), .5f) * .9f;
                 dayFog.color.value = fc;
             }
+            // the sun warms up inside the air by day (light through more atmosphere), back to the star colour in space
+            if (sunLight) sunLight.color = Color.Lerp(sunBase, new Color(1f, .9f, .75f), air * day);
             if (dayWb != null) { dayWb.temperature.value = 7f * shafts; dayWb.tint.value = -4f * shafts; }
         }
 

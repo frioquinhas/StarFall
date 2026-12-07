@@ -24,7 +24,7 @@ namespace Starfall.Gen
 
         internal static (float, Vector3)[] Palette(PlanetType t) => t switch
         {
-            PlanetType.Oceanico => new[] { S(0, 8, 30, 70), S(.55f, 25, 90, 150), S(.62f, 60, 160, 180), S(.64f, 220, 205, 150), S(.72f, 70, 140, 70), S(1, 240, 240, 240) },
+            PlanetType.Oceanico => new[] { S(0, 8, 30, 70), S(.55f, 25, 90, 150), S(.618f, 60, 160, 180), S(.624f, 215, 200, 150), S(.64f, 92, 128, 50), S(.74f, 72, 112, 42), S(.86f, 112, 96, 70), S(1, 240, 240, 240) },   // land: thin beach, then grass and warm earth (sea level .62)
             PlanetType.Verdejante => new[] { S(0, 10, 40, 90), S(.47f, 30, 100, 160), S(.5f, 200, 190, 130), S(.56f, 70, 140, 60), S(.75f, 40, 90, 40), S(.85f, 120, 100, 80), S(1, 250, 250, 250) },
             PlanetType.Desertico => new[] { S(0, 120, 60, 30), S(.12f, 150, 90, 50), S(.3f, 210, 150, 90), S(.6f, 235, 190, 120), S(.8f, 180, 110, 70), S(1, 250, 220, 170) },
             PlanetType.Gelado => new[] { S(0, 40, 80, 120), S(.35f, 90, 140, 180), S(.4f, 200, 225, 240), S(.7f, 235, 245, 255), S(1, 255, 255, 255) },
