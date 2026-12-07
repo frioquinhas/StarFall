@@ -6,7 +6,7 @@ using Starfall.Gameplay.Rivals;
 using Unity.Netcode;
 using UnityEngine;
 
-namespace Starfall.Gameplay.Crew
+namespace Starfall.Gameplay.Crews
 {
     public sealed class CrewServer : MonoBehaviour
     {
@@ -68,8 +68,25 @@ namespace Starfall.Gameplay.Crew
 
         void OnFinished(string player, Quest q, Outcome o)
         {
+            Companions(player, o);
             Of(player).React(q, o, log);
             Flush(player);
+        }
+
+        /// <summary>Story and side quests recruit named companions through crew.* facts.</summary>
+        void Companions(string player, Outcome o)
+        {
+            var roster = Of(player);
+            var ctx = QuestServer.Instance.Context;
+            foreach (var e in o.Effects)
+            {
+                if (e.Kind != EffectKind.AddFact || e.Key == null || !e.Key.StartsWith("crew.")) continue;
+                string id = e.Value ?? ""; int bar = id.IndexOf('|'); if (bar >= 0) id = id.Substring(0, bar);
+                if (e.Key == "crew.joined" && ctx.People.TryGetValue(id, out var npc))
+                    roster.Hire(CrewForge.Companion(npc), NetworkManager.Singleton.ServerTime.Time, log);
+                else if (e.Key == "crew.left") roster.Dismiss(id, log);
+                else if (e.Key == "crew.loyalty") { var m = roster.Members.Find(x => x.Id == id); if (m != null) m.Loyalty = 100f; }
+            }
         }
 
         void OnRewarded(string player, Quest q, Effect e)
@@ -119,7 +136,7 @@ namespace Starfall.Gameplay.Crew
             if (!qs || !harbourOf.TryGetValue(player, out var loc)) return new List<CrewMember>();
             double now = NetworkManager.Singleton.ServerTime.Time;
             int epoch = (int)(now / ReputationBook.SecondsPerGameDay);
-            var list = Crew.Candidates(qs.Context.UniverseSeed, loc, epoch, qs.SideContextFor(player).Fame);
+            var list = CrewForge.Candidates(qs.Context.UniverseSeed, loc, epoch, qs.SideContextFor(player).Fame);
             var roster = Of(player);
             list.RemoveAll(c => roster.Members.Exists(m => m.Id == c.Id) || hired.Contains(c.Id));
             return list;

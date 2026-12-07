@@ -10,7 +10,7 @@ using Starfall.Gameplay.Quests;
 using Starfall.Gameplay.Rivals;
 using Starfall.Gen;
 
-namespace Starfall.Gameplay.Talk
+namespace Starfall.Gameplay.Speech
 {
     public enum Situation : byte { Greeting, Threatened, Surrender, Victory, BribeAccepted, BribeRefused, Farewell, Trade }
 
