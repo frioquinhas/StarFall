@@ -8,13 +8,13 @@ namespace Starfall.Explore
     public sealed class BlasterView
     {
         Transform holder, gun, crystalT, muzzle; Material crystalMat; uint current = uint.MaxValue; BlasterSpec spec;
-        Transform owner; float recoil; Light muzzleLight; float flash;
+        Transform owner; float recoil; Light muzzleLight; float flash; PirateNet pirate;
 
         public Vector3 Muzzle => muzzle ? muzzle.position : owner.position + owner.up * 1.3f + owner.forward * .6f;
 
         public static BlasterView Attach(ExplorerNet net)
         {
-            var v = new BlasterView { owner = net.transform };
+            var v = new BlasterView { owner = net.transform, pirate = net.GetComponent<PirateNet>() };
             v.holder = new GameObject("Blaster").transform; v.holder.SetParent(net.transform, false);
             return v;
         }
@@ -105,6 +105,13 @@ namespace Starfall.Explore
                 aimRot = Quaternion.LookRotation(new Vector3(0, local.y, Mathf.Max(.2f, new Vector2(local.x, local.z).magnitude)));
             }
             holder.localRotation = Quaternion.Slerp(holder.localRotation, aiming ? aimRot * Quaternion.Euler(-recoil * 12, 0, 0) : Quaternion.Euler(35, 0, 0), 1 - Mathf.Exp(-dt * 14));
+            // with an animated character, the gun sits in the right hand (orientation still follows the body and the aim)
+            var ch = pirate != null ? pirate.Character : null;
+            if (ch != null)
+            {
+                ch.Aiming = gun != null;   // the pistol idle/aim pose whenever a gun is drawn
+                if (ch.RightHand != null && gun != null) holder.position = ch.RightHand.position - holder.forward * recoil * .06f;
+            }
             if (crystalMat && spec != null) crystalMat.SetColor("_EmissiveColor", Color.Lerp(spec.Bolt, new Color(1f, .35f, .1f), heat01 * heat01) * (1.2f + heat01 * 3f));
             flash = Mathf.Max(0, flash - dt * 14);
             if (muzzleLight) muzzleLight.intensity = flash * 120f;
