@@ -484,6 +484,8 @@ namespace Starfall.Explore
                 if (shaftRoot) UnityEngine.Object.Destroy(shaftRoot.gameObject);
                 shaftRoot = new GameObject("Raios de sol").transform; shaftRoot.SetParent(body.T, false); shaftObjs.Clear();
             }
+            if (shaftObjs.Count == 0 && Application.isEditor)
+                Debug.Log($"[Starfall] Flora shafts: shader {shaftMat.shader.name}, queue {shaftMat.renderQueue}, colour {shaftMat.GetColor("_UnlitColor")}, day {day:0.00}");
             while (shaftObjs.Count < n) shaftObjs.Add(ExploreArt.Part(shaftRoot, shaftMesh, shaftMat, Vector3.zero, Quaternion.identity, Vector3.one, false));
             var rotS = Quaternion.FromToRotation(Vector3.up, sunLocal);
             for (int i = 0; i < shaftObjs.Count; i++)
