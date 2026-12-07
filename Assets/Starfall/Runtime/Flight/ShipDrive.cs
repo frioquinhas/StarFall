@@ -32,6 +32,20 @@ namespace Starfall.Flight
         public float ExitDistance => JumpMath.ExitDistance(Radius);
     }
 
+    public static class Atmo
+    {
+        /// <summary>0 in space, 1 at the surface of a planet with air; also the planet's air colour.</summary>
+        public static float Depth(Vector3 p, out Color air)
+        {
+            air = Color.white; var U = Universe.Instance; if (U == null || !U.Ready) return 0;
+            var b = U.Nearest(p, out float alt);
+            if (b == null || b.Planet == null || !Starfall.Gen.SystemGenerator.Types[b.Planet.Type].HasAtmo) return 0;
+            air = Starfall.Gen.SystemGenerator.Types[b.Planet.Type].Atmo;
+            float h = b.Radius * .08f + 400f;
+            return Mathf.Clamp01(1 - alt / h);
+        }
+    }
+
     public static class JumpMath
     {
         public const float SpoolTime = 4.2f, AlignDegrees = 3f, MinJumpDistance = 6000f, PickCone = 22f;
@@ -181,6 +195,9 @@ namespace Starfall.Flight
                 }
                 // nebula drag on everything
                 o.Cap *= Mathf.Lerp(1f, .55f, Mathf.Clamp01(neb));
+                // air: the deeper you go, the lower the top speed (re-entry heats the hull visibly in FlightFx)
+                float air = Atmo.Depth(ship.position, out _);
+                if (air > 0) { o.Cap = Mathf.Min(o.Cap, Mathf.Lerp(o.Cap, 450f, Mathf.SmoothStep(0, 1, air))); if (Tier == DriveTier.Cruzeiro && air > .2f) { Tier = DriveTier.Manobra; Say("Atmosfera: velas recolhidas"); } }
             }
 
             Level = Phase == JumpPhase.Spool ? Spool : Phase == JumpPhase.Travel ? Mathf.Clamp01(JumpSpeed / Mathf.Max(1, peak)) : Tier == DriveTier.Cruzeiro || SailOpen > 0 ? SailOpen : 0;

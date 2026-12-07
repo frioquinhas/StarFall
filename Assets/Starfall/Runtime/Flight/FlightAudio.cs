@@ -94,6 +94,10 @@ namespace Starfall.Flight
                 vSpool = d.Phase == JumpPhase.Spool ? .35f + d.Spool * .45f : 0; pSpool = .5f + d.Spool * d.Spool * 2.2f;
                 float app = travel ? 1 : Mathf.Clamp01(FlightFx.ApparentSpeed(sp) / 900f);
                 vWind = app * .5f; pWind = .8f + app * .6f;
+                // re-entry: a deep roaring rush and the hull groaning
+                float re = FlightFx.Reentry;
+                vWind = Mathf.Max(vWind, re * .9f); pWind = Mathf.Lerp(pWind, .55f, re);
+                vRoar = Mathf.Max(vRoar, re * .6f); vRumble += re * .25f;
             }
             Set(rumble, bank.Rumble, vRumble, pRumble, k);
             Set(roar, bank.Roar, vRoar, pRoar, k);
