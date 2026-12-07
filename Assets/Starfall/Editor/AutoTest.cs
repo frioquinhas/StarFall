@@ -248,7 +248,7 @@ namespace Starfall.EditorTools
             Object.DestroyImmediate(tex);
             cam.transform.SetPositionAndRotation(oldPos, oldRot);
             if (rig) rig.enabled = true;
-            lock (log) log.AppendLine($"[shot] {s.Name} target={s.Target} pos={pos}");
+            lock (log) log.AppendLine($"[shot] {s.Name} target={s.Target} pos={pos}" + (s.Target == "ground" ? "  " + PlanetLod.DebugInfo() : ""));
         }
 
         static void Finish(string id, string result)

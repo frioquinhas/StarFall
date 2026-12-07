@@ -84,6 +84,19 @@ namespace Starfall.World
         static readonly List<PlanetLod> all = new();
         public static void ClearAll() { foreach (var l in all) if (l) Destroy(l.gameObject); all.Clear(); }
 
+        /// <summary>One line per planet for test logs: active/total chunks, base sphere state.</summary>
+        public static string DebugInfo()
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var l in all)
+            {
+                if (!l || l.body == null) continue;
+                int on = 0, tot = 0; foreach (Transform c in l.holder) { tot++; if (c.gameObject.activeSelf) on++; }
+                sb.Append($"{l.body.Name}: lod {(l.holder.gameObject.activeSelf ? "on" : "off")} chunks {on}/{tot} base {(l.baseSphere ? l.baseSphere.enabled.ToString() : "-")}; ");
+            }
+            return sb.ToString();
+        }
+
         Body body; Material mat; Renderer baseSphere; Transform holder;
         readonly Node[] roots = new Node[6];
         static readonly Vector3[] faceN = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
@@ -249,7 +262,9 @@ namespace Starfall.World
             if (maxU - minU > .5f) for (int k = 0; k < inner; k++) if (UV[k].x < .5f) UV[k].x += 1;
             var I = new List<int>(Res * Res * 6 + ring * 12);
             // Unity's front face for (a, b, c) has normal Cross(b - a, c - a): pick the winding that faces outward
-            bool flip = Vector3.Dot(Vector3.Cross(faceB[face], faceA[face]), faceN[face]) < 0;
+            // decide from the actual geometry of the first quad (robust to any face-axis handedness)
+            var t0 = Vector3.Cross(V[n] - V[0], V[1] - V[0]);
+            bool flip = Vector3.Dot(t0, dirs[0]) < 0;
             for (int j = 0; j < Res; j++)
                 for (int i = 0; i < Res; i++)
                 {
