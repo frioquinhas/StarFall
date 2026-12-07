@@ -204,10 +204,13 @@ namespace Starfall.EditorTools
                     // start on the day side (between the sub-solar point and the pirate), then seek land
                     var gup = (gb.T.TransformDirection(U.SunwardLocal(gb)) * 2f + ((me ? me.transform.position : gb.Center + Vector3.up) - gb.Center).normalized).normalized;
                     // walk out in a spiral until we stand on land, so the shot shows hills rather than flat sea
-                    for (int k = 0; k < 200 && PlanetTerrain.IsSea(gb, gb.T.InverseTransformDirection(gup)); k++)
+                    var g0 = gup; var gside = Vector3.Cross(g0, Vector3.up); if (gside.sqrMagnitude < .01f) gside = Vector3.Cross(g0, Vector3.right);
+                    gside.Normalize();
+                    for (int k = 1; k < 600 && PlanetTerrain.IsSea(gb, gb.T.InverseTransformDirection(gup)); k++)
                     {
-                        var side = Vector3.Cross(gup, Vector3.up); if (side.sqrMagnitude < .01f) side = Vector3.right;
-                        gup = Quaternion.AngleAxis(k * 37f, gup) * Quaternion.AngleAxis(1.5f, side.normalized) * gup;
+                        // golden-angle spiral around the start: ring radius grows with sqrt(k), reaching ~85° at k=600
+                        var axis = Quaternion.AngleAxis(k * 137.5f, g0) * gside;
+                        gup = Quaternion.AngleAxis(3.5f * Mathf.Sqrt(k), axis) * g0;
                     }
                     pivot = gb.Center + gup * (PlanetTerrain.GroundUnder(gb, gb.Center + gup) + 2f);
                     var tan = Vector3.ProjectOnPlane(Vector3.forward, gup); if (tan.sqrMagnitude < .01f) tan = Vector3.ProjectOnPlane(Vector3.right, gup);

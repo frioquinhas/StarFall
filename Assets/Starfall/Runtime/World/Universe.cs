@@ -30,6 +30,7 @@ namespace Starfall.World
 
         Transform root; Light sun, fill, camFill; Volume volume; Cubemap sky;
         readonly List<(Material mat, Transform planet)> atmospheres = new();
+        readonly List<(Material mat, Transform planet, float radius, MeshRenderer mr)> cloudLayers = new();
         readonly List<(Transform t, float size)> billboards = new();
         Mesh rockMesh; Material rockMat; readonly List<Matrix4x4[]> rockBatches = new();
 
@@ -133,6 +134,7 @@ namespace Starfall.World
                 var c = new GameObject("Nuvens").transform; c.SetParent(surface, false);
                 var cm = Mats.LitTransparent(Color.white, TextureGen.Upload(px.Clouds, px.W, px.H, true), .1f);
                 Renderable(c, MeshGen.Sphere(R * 1.045f, 128, 80), cm);   // above the highest terrain (relief ≤ 1.5% + ridges)
+                cloudLayers.Add((cm, g, R, c.GetComponent<MeshRenderer>()));
             }
             if (T.HasAtmo)
             {
@@ -272,7 +274,7 @@ namespace Starfall.World
             Ready = false;
             if (root) Destroy(root.gameObject);
             PlanetTerrain.Clear(); Starfall.Explore.SurfaceQuery.Height = PlanetTerrain.Height;
-            Bodies.Clear(); atmospheres.Clear(); billboards.Clear(); rockBatches.Clear();
+            Bodies.Clear(); atmospheres.Clear(); cloudLayers.Clear(); billboards.Clear(); rockBatches.Clear();
         }
 
         void LateUpdate()
@@ -288,6 +290,16 @@ namespace Starfall.World
             if (fill) fill.transform.rotation = Quaternion.LookRotation(-sunDir + Vector3.down * .35f);
             if (camFill) camFill.transform.position = cp + sunDir * 25f + cam.transform.up * 12f;
             foreach (var (mat, planet) in atmospheres) mat.SetVector("_SunDir", -(planet.position - sc).normalized);
+            // the cloud shell is a painted sphere: from close by it would be a flat blurry sheet, so it thins out as the
+            // camera comes down to it and is gone below it (the sky dome takes over down there)
+            foreach (var (mat, planet, radius, mr) in cloudLayers)
+            {
+                if (!mr) continue;
+                float shell = radius * .045f, alt = Vector3.Distance(cp, planet.position) - radius * 1.045f;
+                float a = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(shell * .3f, shell * 4f, alt));
+                mr.enabled = a > .02f;
+                if (mr.enabled) mat.SetColor("_BaseColor", new Color(1, 1, 1, a));
+            }
             foreach (var (t, size) in billboards) { t.rotation = Quaternion.LookRotation(t.position - cp); t.localScale = Vector3.one * size; }
             var rp = new RenderParams(rockMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true, worldBounds = new Bounds(sc, Vector3.one * 1e8f) };
             foreach (var b in rockBatches) Graphics.RenderMeshInstanced(rp, rockMesh, 0, b);
