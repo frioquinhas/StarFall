@@ -188,7 +188,15 @@ namespace Starfall.EditorTools
                 case "star": pivot = U.Star != null ? U.Star.Center : Vector3.zero; break;
                 case "planet":
                     var b = U.Nearest(me ? me.transform.position : Vector3.zero, out _); pivot = b != null ? b.Center : Vector3.zero; break;
-                case "wide": pivot = me ? me.transform.position : Vector3.zero; break;
+                case "wide":
+                    pivot = me ? me.transform.position : Vector3.zero;
+                    if (me && !me.Ship && U.Nearest(me.transform.position, out float wsurf) is Body wb && !wb.IsStar && wsurf < wb.Radius * .5f)
+                    {
+                        var wup = (me.transform.position - wb.Center).normalized;
+                        var wf = Vector3.ProjectOnPlane(me.transform.forward, wup); if (wf.sqrMagnitude < .01f) wf = Vector3.ProjectOnPlane(Vector3.forward, wup);
+                        frame = Quaternion.LookRotation(wf.normalized, wup);
+                    }
+                    break;
                 case "ground":   // the terrain right under the pirate, framed with the local up
                 {
                     var gb = U.Nearest(me ? me.transform.position : Vector3.zero, out _);
@@ -206,7 +214,19 @@ namespace Starfall.EditorTools
                 }
                 default:
                     if (Starfall.Flight.FlightTestHooks.TryTarget(s.Target, out pivot, out frame)) break;
-                    pivot = me ? me.transform.position + me.transform.up * 1.6f : Vector3.zero; frame = me && me.Ship ? me.Ship.transform.rotation : Quaternion.identity; break;
+                    pivot = me ? me.transform.position + me.transform.up * 1.6f : Vector3.zero; frame = me && me.Ship ? me.Ship.transform.rotation : Quaternion.identity;
+                    if (me && !me.Ship)
+                    {
+                        // on a planet: yaw around the local up, measured from the pirate's facing
+                        var pb = U.Nearest(me.transform.position, out float psurf);
+                        if (pb != null && !pb.IsStar && psurf < pb.Radius * .5f)
+                        {
+                            var pup = (me.transform.position - pb.Center).normalized;
+                            var fwd = Vector3.ProjectOnPlane(me.transform.forward, pup); if (fwd.sqrMagnitude < .01f) fwd = Vector3.ProjectOnPlane(Vector3.forward, pup);
+                            frame = Quaternion.LookRotation(fwd.normalized, pup); pivot = me.transform.position + pup * 1.6f;
+                        }
+                    }
+                    break;
             }
             var rot = frame * Quaternion.Euler(s.Pitch, s.Yaw, 0);
             var pos = pivot - rot * Vector3.forward * dist;

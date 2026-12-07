@@ -55,6 +55,8 @@ namespace Starfall.World
             if (d >= HeatZone) return 0;
             return d <= 1 ? 1 + (1 - d) : (HeatZone - d) / (HeatZone - 1);
         }
+        /// <summary>Planet-local unit direction from a body's centre toward the star: the middle of its day side.</summary>
+        public Vector3 SunwardLocal(Body b) { var s = Star; if (s == null || b == null) return Vector3.up; return b.T.InverseTransformDirection((s.Center - b.Center).normalized); }
         public bool InsideStar(Vector3 p, float margin = 0) { var s = Star; return s != null && Vector3.Distance(p, s.Center) < s.Radius + margin; }
 
         public Vector3 HomeSpawn(int i)
