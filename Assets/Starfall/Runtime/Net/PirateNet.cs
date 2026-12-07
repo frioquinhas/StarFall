@@ -57,7 +57,7 @@ namespace Starfall.Net
         public float Health => health;
         /// <summary>Last thing that hurt this pirate and how much in total (test logs).</summary>
         public string HurtLog { get; private set; } = "";
-        float heatTaken;
+        float heatTaken, lastStarDist = 99f; int heatFrames;
         public bool Started => started;
         public float Heat { get; private set; }
 
@@ -425,9 +425,16 @@ namespace Starfall.Net
         bool HeatTick(float dt, Universe U)
         {
             Heat = U.HeatAt(transform.position);
+            // a jump of the star distance in one frame is a floating-origin rebase or a ship handed over mid-frame,
+            // not real flight: only trust heat once it has read the same for a few frames in a row
+            var st = U.Star; float sd = st != null ? Vector3.Distance(transform.position, st.Center) / st.Radius : 99f;
+            bool steady = Mathf.Abs(sd - lastStarDist) < .25f; lastStarDist = sd;
+            heatFrames = Heat > 0 && steady ? heatFrames + 1 : 0;
+            if (heatFrames < 4) Heat = 0;
+            if (heatFrames == 1 && sd < 1.5f) Debug.Log($"[Starfall] calor: pirata {transform.position} estrela {st.Center} d {sd:0.00} modo {mode}");
             if (Heat <= 0) { if (Time.time - lastHurt > 6f) health = Mathf.Min(MaxHealth, health + dt * 4f); return false; }
             health -= dt * Heat * Heat * 35f; heatTaken += dt * Heat * Heat * 35f;
-            HurtLog = $"calor {heatTaken:0.0} (heat {Heat:0.00})";
+            HurtLog = $"calor {heatTaken:0.0} (heat {Heat:0.00}, d {sd:0.00}, modo {mode}, pos {transform.position}, estrela {st?.Center})";
             if (Time.time - lastHeatToast > 6f) { lastHeatToast = Time.time; Hud.Toast("Calor da estrela! Afasta-te antes que te queimes."); }
             if (health > 0) return false;
             Hud.Toast(U.InsideStar(transform.position) ? "Mergulhaste na estrela e ardeste. Voltas a acordar a bordo do teu navio." : "Morreste queimado pelo calor da estrela. Voltas a acordar a bordo do teu navio.");
