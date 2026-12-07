@@ -201,7 +201,8 @@ namespace Starfall.EditorTools
                 {
                     var gb = U.Nearest(me ? me.transform.position : Vector3.zero, out _);
                     if (gb == null || gb.IsStar) { pivot = Vector3.zero; break; }
-                    var gup = ((me ? me.transform.position : gb.Center + Vector3.up) - gb.Center).normalized;
+                    // start on the day side (between the sub-solar point and the pirate), then seek land
+                    var gup = (gb.T.TransformDirection(U.SunwardLocal(gb)) * 2f + ((me ? me.transform.position : gb.Center + Vector3.up) - gb.Center).normalized).normalized;
                     // walk out in a spiral until we stand on land, so the shot shows hills rather than flat sea
                     for (int k = 0; k < 200 && PlanetTerrain.IsSea(gb, gb.T.InverseTransformDirection(gup)); k++)
                     {

@@ -132,7 +132,7 @@ namespace Starfall.World
             {
                 var c = new GameObject("Nuvens").transform; c.SetParent(surface, false);
                 var cm = Mats.LitTransparent(Color.white, TextureGen.Upload(px.Clouds, px.W, px.H, true), .1f);
-                Renderable(c, MeshGen.Sphere(R * 1.012f, 128, 80), cm);
+                Renderable(c, MeshGen.Sphere(R * 1.045f, 128, 80), cm);   // above the highest terrain (relief ≤ 1.5% + ridges)
             }
             if (T.HasAtmo)
             {
