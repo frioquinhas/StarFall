@@ -69,7 +69,7 @@ namespace Starfall.Gameplay.Law
                 string player = GameplayServer.PlayerId(pirate.OwnerClientId);
                 // bounty jobs on other players' boards show the target's nickname
                 qs.Context.People[player] = new CastMember { Id = player, Name = string.IsNullOrEmpty(pirate.NickName) ? "Pirata" : pirate.NickName, Title = "", Faction = Faction.Irmandade };
-                var b = u ? u.Nearest(pirate.transform.position, out float surf) : null;
+                float surf = float.MaxValue; var b = u ? u.Nearest(pirate.transform.position, out surf) : null;
                 if (b != null && b.Planet != null && surf < b.Radius * 0.6f) lastSeen[player] = "planet:" + b.Planet.Index;
                 lastSeen.TryGetValue(player, out var seen);
                 Bounties.UpdatePlayer(player, gs.Reputation.All(player), seen, now);
@@ -82,7 +82,7 @@ namespace Starfall.Gameplay.Law
         bool InPiratePort(PirateNet pirate)
         {
             var u = Universe.Instance;
-            var b = u ? u.Nearest(pirate.transform.position, out float surf) : null;
+            float surf = float.MaxValue; var b = u ? u.Nearest(pirate.transform.position, out surf) : null;
             return b != null && b.Planet != null && b.Planet.Index == u.Sys.HomePlanet && surf < b.Radius * 0.6f;
         }
 

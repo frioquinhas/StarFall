@@ -87,7 +87,7 @@ namespace Starfall.Gameplay.Rivals
             string player = GameplayServer.PlayerId(pirate.OwnerClientId);
             var e = new PlayerExposure { PlayerId = player };
             var pos = pirate.transform.position;
-            var b = u ? u.Nearest(pos, out float surf) : null;
+            float surf = float.MaxValue; var b = u ? u.Nearest(pos, out surf) : null;
             if (b != null && b.Planet != null && surf < b.Radius * 0.6f)
             {
                 e.LocationId = "planet:" + b.Planet.Index;
