@@ -178,10 +178,33 @@ namespace Starfall.Flight
                 var col = c.ColorAt(dn) * r.Range(.75f, 1.15f) * light * (c.Dust ? .2f : .3f);
                 col.a = Mathf.Lerp(.95f, .25f, dn);   // dense hearts dim what lies behind them
                 if (facing > .55f && dn > .55f) col = Color.Lerp(col, c.Core * .6f, .35f);   // hot rim on the star side
+                // dark dust lanes on the shadowed side: sculpted silhouettes against the glow
+                if (!c.Dust && facing < -.05f && dn > .3f && r.Next() < .16f) { col = c.Rim * .025f; col.a = .9f; }
                 list.Add(new SpriteDef { Pos = L(wp), Size = R * r.Range(.1f, .26f) * (c.Dust ? .7f : 1f), Color = col * .75f, Rotation = r.Range(0, 6.28f), Cell = r.Int(0, 3) });
             }
             var puffMat = SpriteKit.Material(atlas, Color.white, 1f, .55f); SpriteKit.Fade(puffMat, .3f, 1.1f);
             SpriteKit.Renderer(c.Anchor, "Nuvens", SpriteKit.Build(list), puffMat);
+
+            // young hot stars buried in the nebula, lighting the gas around them from inside
+            if (!c.Dust)
+            {
+                list.Clear();
+                int hot = r.Int(2, 4);
+                var halo = SpriteKit.Halo(.05f, .6f);
+                for (int h = 0, tries = 0; h < hot && tries < 200; tries++)
+                {
+                    var lp = new Vector3(r.Range(-.5f, .5f) * c.Elongation, r.Range(-.5f, .5f), r.Range(-.5f, .5f)) * R;
+                    var wp = c.Center + c.Rotation * lp;
+                    if (c.Density(wp) < .45f) continue;
+                    h++;
+                    var gc = Color.Lerp(c.Core, Color.white, .2f) * .35f; gc.a = 0;
+                    list.Add(new SpriteDef { Pos = L(wp), Size = R * r.Range(.35f, .6f), Color = gc, Rotation = r.Range(0, 6.28f), Cell = -1 });
+                    var sc = Color.Lerp(c.Core, Color.white, .6f) * 1.2f; sc.a = 0;
+                    list.Add(new SpriteDef { Pos = L(wp), Size = R * .06f, Color = sc, Cell = -1 });
+                }
+                var hm = SpriteKit.Material(halo, Color.white, 1f); SpriteKit.Fade(hm, .25f, .8f);
+                SpriteKit.Renderer(c.Anchor, "Estrelas ionizantes", SpriteKit.Build(list), hm);
+            }
 
             // embedded stars and, for dust, a glittering haze
             list.Clear();
