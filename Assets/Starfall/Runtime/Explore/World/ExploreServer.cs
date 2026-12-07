@@ -50,6 +50,10 @@ namespace Starfall.Explore
 
         static float Now => Time.time;
 
+        public ExploreServer() { FloatingOrigin.Shifted += OnShift; }
+        public void Dispose() { FloatingOrigin.Shifted -= OnShift; }
+        void OnShift(Vector3 delta) { foreach (var b in bolts) if (!b.Frame) b.Pos -= delta; }
+
         // ---------------- containers ----------------
         public bool TryOpen(ulong id, ulong client)
         {
@@ -92,7 +96,8 @@ namespace Starfall.Explore
                 b.Pos = c.Body.T.InverseTransformPoint(origin); b.Vel = c.Body.T.InverseTransformDirection(d) * spec.BoltSpeed;
                 bolts.Add(b);
             }
-            foreach (var p in PirateNet.All) if (p.TryGetComponent(out ExplorerNet en)) { en.NpcShotRpc(origin, dir, c.S.Weapon, seed); break; }
+            FloatingOrigin.Encode(origin, out var sec, out var off);
+            foreach (var p in PirateNet.All) if (p.TryGetComponent(out ExplorerNet en)) { en.NpcShotRpc(sec, off, dir, c.S.Weapon, seed); break; }
         }
 
         /// <summary>Pellet directions for a shot; identical on every machine for the same seed.</summary>

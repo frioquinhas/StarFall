@@ -122,6 +122,13 @@ namespace Starfall.Explore
             }
         }
 
+        /// <summary>Bolts and sparks flying in open space keep world positions: move them with the origin.</summary>
+        public static void OnShift(Vector3 delta)
+        {
+            foreach (var b in bolts) if (!b.Frame) b.Pos -= delta;
+            foreach (var s in sparks) if (!s.Frame) s.Pos -= delta;
+        }
+
         public static void Clear()
         {
             foreach (var b in bolts) { Release(b.Core); Release(b.Sheath); if (b.Light) Object.Destroy(b.Light.gameObject); }

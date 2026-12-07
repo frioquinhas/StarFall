@@ -39,7 +39,8 @@ namespace Starfall.Explore
             var go = new GameObject("Starfall.Explore"); DontDestroyOnLoad(go); go.AddComponent<ExploreWorld>();
         }
 
-        void Awake() { Instance = this; }
+        void Awake() { Instance = this; FloatingOrigin.Shifted += Bolts.OnShift; }
+        void OnDestroy() { FloatingOrigin.Shifted -= Bolts.OnShift; }
 
         void Update()
         {
@@ -70,7 +71,7 @@ namespace Starfall.Explore
             foreach (var c in creatures.Values) if (c) Destroy(c.gameObject);
             foreach (var c in carcasses.Values) if (c) Destroy(c.gameObject);
             views.Clear(); creatures.Clear(); carcasses.Clear(); opened.Clear(); discovered.Clear(); discoveredKey = null;
-            Server = null; currentBody = null; ExploreCollision.Clear(); Bolts.Clear(); Flora.Clear();
+            Server?.Dispose(); Server = null; currentBody = null; ExploreCollision.Clear(); Bolts.Clear(); Flora.Clear();
         }
 
         // ---------------- streaming ----------------

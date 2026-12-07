@@ -232,7 +232,8 @@ namespace Starfall.Explore
             if (Vector3.Dot(dir, cam.transform.forward) < .2f) dir = cam.transform.forward;
             uint seed = (uint)(OwnerClientId * 7919u) ^ (++shotCounter * 2654435761u);
             Bolts.Shoot(muzzle, dir, spec, seed, true);
-            FireRpc(muzzle, dir, spec.Seed, seed);
+            FloatingOrigin.Encode(muzzle, out var sec, out var off);
+            FireRpc(sec, off, dir, spec.Seed, seed);
             Heat += spec.HeatPerShot;
             if (Heat >= 100) { Heat = 100; Overheated = true; Sfx.Play(Sfx.Clip.Overheat, transform.position, .8f); Hud.Toast("Blaster sobreaquecido! Espera que arrefeça (R ventila, células de arrefecimento ajudam)."); }
             view?.Recoil();
@@ -245,7 +246,7 @@ namespace Starfall.Explore
             var spec = Spec; if (spec == null) return;
             var muzzle = view != null ? view.Muzzle : transform.position + transform.up * 1.3f;
             var dir = (at - muzzle).normalized; uint seed = (uint)(OwnerClientId * 7919u) ^ (++shotCounter * 2654435761u);
-            Bolts.Shoot(muzzle, dir, spec, seed, true); FireRpc(muzzle, dir, spec.Seed, seed); view?.Recoil();
+            Bolts.Shoot(muzzle, dir, spec, seed, true); FloatingOrigin.Encode(muzzle, out var sec, out var off); FireRpc(sec, off, dir, spec.Seed, seed); view?.Recoil();
         }
 #endif
 
@@ -293,23 +294,24 @@ namespace Starfall.Explore
         int AddCoins(int n) { Inv.Credits += n; Inv.Touch(); return n; }   // dobrões are the currency
 
         // ---------------- RPCs ----------------
+        // positions on the wire are (sector, offset) pairs: every machine has its own floating origin
         [Rpc(SendTo.Server)]
-        void FireRpc(Vector3 origin, Vector3 dir, uint weapon, uint shotSeed, RpcParams rpc = default)
+        void FireRpc(Vector3Int sector, Vector3 offset, Vector3 dir, uint weapon, uint shotSeed, RpcParams rpc = default)
         {
-            ExploreWorld.Server?.Fire(rpc.Receive.SenderClientId, origin, dir, weapon, shotSeed);
-            ShotFxRpc(origin, dir, weapon, shotSeed);
+            ExploreWorld.Server?.Fire(rpc.Receive.SenderClientId, FloatingOrigin.Decode(sector, offset), dir, weapon, shotSeed);
+            ShotFxRpc(sector, offset, dir, weapon, shotSeed);
         }
 
         [Rpc(SendTo.ClientsAndHost)]
-        void ShotFxRpc(Vector3 origin, Vector3 dir, uint weapon, uint shotSeed)
+        void ShotFxRpc(Vector3Int sector, Vector3 offset, Vector3 dir, uint weapon, uint shotSeed)
         {
             if (IsOwner) return;   // the shooter already drew it
-            Bolts.Shoot(origin, dir, BlasterGen.Make(weapon), shotSeed, false);
+            Bolts.Shoot(FloatingOrigin.Decode(sector, offset), dir, BlasterGen.Make(weapon), shotSeed, false);
             view?.Recoil();
         }
 
         [Rpc(SendTo.ClientsAndHost)]
-        public void NpcShotRpc(Vector3 origin, Vector3 dir, uint weapon, uint shotSeed) => Bolts.Shoot(origin, dir, BlasterGen.Make(weapon), shotSeed, false);
+        public void NpcShotRpc(Vector3Int sector, Vector3 offset, Vector3 dir, uint weapon, uint shotSeed) => Bolts.Shoot(FloatingOrigin.Decode(sector, offset), dir, BlasterGen.Make(weapon), shotSeed, false);
 
         [Rpc(SendTo.Owner)]
         public void HurtRpc(float dmg, FixedString128Bytes cause)

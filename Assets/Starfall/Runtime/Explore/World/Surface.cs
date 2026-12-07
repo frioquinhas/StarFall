@@ -47,6 +47,7 @@ namespace Starfall.Explore
         {
             var key = (b.Planet.Index, k);
             if (cells.TryGetValue(key, out var list)) return list;
+            if (cells.Count > 6000) { cells.Clear(); containers.Clear(); creatures.Clear(); }   // a long walk: forget far cells
             list = PoiGen.Cell(seed, b.Planet, b.Radius, k);
             foreach (var p in list)
             {
