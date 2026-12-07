@@ -138,7 +138,7 @@ namespace Starfall.Explore
             var origin = c.Body.T.TransformPoint(c.Local + c.Up * c.S.Size * .7f) + c.Body.T.TransformDirection(c.Fwd) * .6f;
             var aimAt = target.transform.position + target.transform.up * 1.1f;
             float dist = Vector3.Distance(origin, aimAt);
-            aimAt += Random.insideUnitSphere * Mathf.Lerp(.3f, 2.2f, dist / 40f);
+            aimAt += Random.insideUnitSphere * Mathf.Lerp(.65f, 2.4f, dist / 40f);
             var dir = (aimAt - origin).normalized;
             uint seed = (uint)Random.Range(1, int.MaxValue);
             foreach (var d in Pellets(spec, dir, seed))

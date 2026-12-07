@@ -75,7 +75,7 @@ namespace Starfall.Explore
                 Size = chief ? 2.3f : r.Range(1.8f, 2.1f), Neck = .1f, Tail = 0, Head = .26f, Horns = r.Chance(.6f) ? r.Range(.15f, .35f) : 0, Bulk = chief ? 1.25f : r.Range(.85f, 1.05f),
             };
             float dm = 1f + danger * .3f;
-            s.Hp = (chief ? 220 : 70) * dm; s.Damage = 0; s.Speed = chief ? 4.2f : 5f; s.AttackRange = 34f; s.AttackInterval = chief ? .9f : r.Range(1.1f, 1.6f); s.AggroRange = 42f + danger * 6;
+            s.Hp = (chief ? 220 : 70) * dm; s.Damage = 0; s.Speed = chief ? 4.2f : 5f; s.AttackRange = 34f; s.AttackInterval = chief ? 1.3f : r.Range(1.6f, 2.4f); s.AggroRange = 42f + danger * 6;
             var wType = chief ? (danger >= 2 ? BlasterType.Trovao : BlasterType.Carabina) : r.Pick(new[] { BlasterType.Garrucha, BlasterType.Carabina, BlasterType.Garrucha, BlasterType.Bacamarte });
             s.Weapon = BlasterGen.Compose((uint)(r.Next() * 16777215f) << 8, wType, chief ? (Rarity)Mathf.Min(4, 1 + danger) : (Rarity)Mathf.Min(2, danger / 2));
             s.Drop = ItemDb.Dobrao; s.DropMin = chief ? 40 : 6; s.DropMax = chief ? 120 : 30;
