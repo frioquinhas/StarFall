@@ -44,7 +44,7 @@ namespace Starfall.Ship
                         if (s == b.From || s.Model == null || !s.IsSpawned) continue;
                         if ((s.transform.position - b.Pos).sqrMagnitude > (s.Model.Radius + 5) * (s.Model.Radius + 5)) continue;
                         if (!ShipBuilder.InsideHull(s.Model, s.transform.InverseTransformPoint(b.Pos), .4f)) continue;
-                        s.ApplyHitServer(b.From, b.Shooter, b.Pos, ShipNet.BallDamage);
+                        s.ApplyHitServer(b.From, b.Shooter, b.Pos, ShipNet.BallDamage * GunnerBonus(b.Shooter));
                         done = true; break;
                     }
                     if (!done && U != null && U.Ready)
@@ -55,6 +55,13 @@ namespace Starfall.Ship
                 }
                 if (done) balls.RemoveAt(i); else balls[i] = b;
             }
+        }
+
+        // captain's Pontaria talent (server only; 1 when the gameplay layer is not running)
+        static float GunnerBonus(ulong shooter)
+        {
+            try { return Starfall.Gameplay.Progression.CaptainServer.Instance ? Starfall.Gameplay.Progression.CaptainRules.DamageMultiplier(Starfall.Gameplay.Progression.CaptainServer.For(shooter)) : 1f; }
+            catch { return 1f; }
         }
     }
 }
