@@ -28,7 +28,7 @@ namespace Starfall.Explore
         public BlasterSpec Spec => Inv != null && !Inv.EquippedBlaster.Empty ? BlasterGen.Make(Inv.EquippedBlaster.Seed) : null;
         public bool Drawn => drawn && Spec != null;
 
-        PirateNet pirate; BlasterView view;
+        PirateNet pirate; BlasterView view; SabreView sabre;
         bool aiming, drawn = true; float nextShot; uint shotCounter; float regenUntil, regenRate;
         float saveAt = -1; string saveKey;
         float savedDistance = -1;
@@ -37,7 +37,7 @@ namespace Starfall.Explore
         public override void OnNetworkSpawn()
         {
             pirate = GetComponent<PirateNet>();
-            if (!Application.isBatchMode) view = BlasterView.Attach(this);
+            if (!Application.isBatchMode) { view = BlasterView.Attach(this); sabre = SabreView.Attach(transform); }
             Weapon.OnValueChanged += (_, w) => view?.SetWeapon(w);
             view?.SetWeapon(Weapon.Value);
             if (IsOwner)
@@ -53,7 +53,7 @@ namespace Starfall.Explore
         public override void OnNetworkDespawn()
         {
             if (Local == this) { SaveNow(); Local = null; }
-            view?.Dispose();
+            view?.Dispose(); sabre?.Dispose();
         }
 
         // ---------------- inventory and save ----------------
@@ -74,6 +74,7 @@ namespace Starfall.Explore
                 Inv.Add(new ItemStack(ItemDb.KitMedico, 2));
                 Inv.Add(new ItemStack(ItemDb.Racao, 4));
                 Inv.Add(new ItemStack(ItemDb.CelulaFrio, 2));
+                Inv.Add(new ItemStack(ItemDb.GranadaEter, 2));
                 Inv.Credits = 250; Inv.Equipped = 0;
             }
             saveKey = key;
@@ -117,6 +118,7 @@ namespace Starfall.Explore
                     return;
                 }
                 case ItemKind.Consumivel:
+                    if (st.Id == ItemDb.GranadaEter) { Hud.Toast("Fecha o inventário e carrega em T para lançar a granada."); return; }
                     if (st.Id == ItemDb.CelulaFrio) { Heat = 0; Overheated = false; Hud.Toast("Blaster arrefecido."); Sfx.Play(Sfx.Clip.Vent, transform.position, .7f); }
                     else
                     {
@@ -151,6 +153,7 @@ namespace Starfall.Explore
         void Update()
         {
             if (!IsSpawned) return;
+            sabre?.Tick();
             if (!IsOwner) { view?.Tick(Aim.Value, false, 0); return; }
             if (saveAt > 0 && Time.time > saveAt) SaveNow();
             float dt = Time.deltaTime;
@@ -169,6 +172,7 @@ namespace Starfall.Explore
                 if (GameInput.Down(KeyCode.Tab)) ExploreHud.ToggleInventory(true);
                 if (GameInput.Down(KeyCode.G) && Inv.Equipped >= 0) { drawn = !drawn; OnInvChanged(); Hud.Toast(drawn ? "Blaster em punho." : "Blaster no coldre."); }
                 if (GameInput.Down(KeyCode.Q)) QuickHeal();
+                if (GameInput.Down(KeyCode.T) && hands) ThrowGrenade();
                 if (GameInput.Down(KeyCode.R) && spec != null && Heat > 10 && !Overheated) { Overheated = true; Sfx.Play(Sfx.Clip.Vent, transform.position, .7f); Hud.Toast("A ventilar o blaster…"); }
                 if (GameInput.Down(KeyCode.V) && pirate.OnPort) SellAtPort();
                 for (int k = 0; k < 9; k++) if (GameInput.Down(KeyCode.Alpha1 + k)) QuickSlot(k);
@@ -179,6 +183,8 @@ namespace Starfall.Explore
             SetAim(wantAim);
             bool trigger = hands && Drawn && !GameInput.Blocked && Cursor.lockState == CursorLockMode.Locked && (spec.Auto ? Input.GetMouseButton(0) : Input.GetMouseButtonDown(0));
             if (trigger) TryFire(spec);
+            bool slash = hands && !Drawn && !GameInput.Blocked && Cursor.lockState == CursorLockMode.Locked && Input.GetMouseButtonDown(0);
+            if (slash) Swing();
             view?.Tick(aiming, true, Heat / 100f);
             Interact(dt);
         }
@@ -208,6 +214,39 @@ namespace Starfall.Explore
             if (best < 0) for (int i = 0; i < Inv.Slots.Length; i++) if (Inv.Slots[i].Id == ItemDb.Racao || Inv.Slots[i].Id == ItemDb.Tonico) { best = i; break; }
             if (best < 0) { Hud.Toast("Não tens kits médicos nem rações."); return; }
             Use(best);
+        }
+
+        float nextSwing;
+        void Swing()
+        {
+            if (Time.time < nextSwing) return;
+            nextSwing = Time.time + SabreView.SwingTime + .08f;
+            sabre?.Swing();
+            Sfx.Play(Sfx.Clip.Swish, transform.position, .6f, Random.Range(.9f, 1.15f));
+            var cam = Camera.main;
+            var fwd = cam ? Vector3.ProjectOnPlane(cam.transform.forward, transform.up) : transform.forward;
+            if (fwd.sqrMagnitude < .01f) fwd = transform.forward;
+            var origin = transform.position + transform.up * 1.1f;
+            FloatingOrigin.Encode(origin, out var sec, out var off);
+            SwingRpc(sec, off, fwd.normalized);
+        }
+
+        float nextThrow;
+        void ThrowGrenade()
+        {
+            if (Time.time < nextThrow) return;
+            if (!Inv.TakeId(ItemDb.GranadaEter, 1)) { Hud.Toast("Não tens granadas de éter."); return; }
+            nextThrow = Time.time + .8f;
+            var cam = Camera.main;
+            var fwd = cam ? cam.transform.forward : transform.forward;
+            var up = transform.up;
+            var origin = transform.position + up * 1.6f + transform.forward * .4f;
+            var vel = (fwd + up * .25f).normalized * ExploreServer.GrenadeSpeed;
+            Bolts.Lob(origin, vel);
+            FloatingOrigin.Encode(origin, out var sec, out var off);
+            ThrowRpc(sec, off, vel);
+            int left = Inv.Count(ItemDb.GranadaEter);
+            Hud.Toast(left > 0 ? $"Granada lançada! ({left} restantes)" : "Granada lançada! Era a última.");
         }
 
         void QuickSlot(int k)
@@ -248,6 +287,17 @@ namespace Starfall.Explore
             var dir = (at - muzzle).normalized; uint seed = (uint)(OwnerClientId * 7919u) ^ (++shotCounter * 2654435761u);
             Bolts.Shoot(muzzle, dir, spec, seed, true); FloatingOrigin.Encode(muzzle, out var sec, out var off); FireRpc(sec, off, dir, spec.Seed, seed); view?.Recoil();
         }
+
+        /// <summary>Test hook: lob a grenade toward a world point (no item needed).</summary>
+        public void DebugThrow(Vector3 at)
+        {
+            var origin = transform.position + transform.up * 1.6f;
+            var vel = ((at - origin).normalized + transform.up * .35f).normalized * ExploreServer.GrenadeSpeed;
+            Bolts.Lob(origin, vel); FloatingOrigin.Encode(origin, out var sec, out var off); ThrowRpc(sec, off, vel);
+        }
+
+        /// <summary>Test hook: a sabre swing.</summary>
+        public void DebugSwing() { drawn = false; OnInvChanged(); nextSwing = 0; Swing(); }
 #endif
 
         // ---------------- looting ----------------
@@ -308,6 +358,35 @@ namespace Starfall.Explore
             if (IsOwner) return;   // the shooter already drew it
             Bolts.Shoot(FloatingOrigin.Decode(sector, offset), dir, BlasterGen.Make(weapon), shotSeed, false);
             view?.Recoil();
+        }
+
+        [Rpc(SendTo.Server)]
+        void SwingRpc(Vector3Int sector, Vector3 offset, Vector3 fwd, RpcParams rpc = default)
+        {
+            ExploreWorld.Server?.Melee(rpc.Receive.SenderClientId, FloatingOrigin.Decode(sector, offset), fwd);
+            SwingFxRpc();
+        }
+
+        [Rpc(SendTo.ClientsAndHost)]
+        void SwingFxRpc()
+        {
+            if (IsOwner) return;
+            sabre?.Swing();
+            Sfx.Play(Sfx.Clip.Swish, transform.position, .5f);
+        }
+
+        [Rpc(SendTo.Server)]
+        void ThrowRpc(Vector3Int sector, Vector3 offset, Vector3 vel, RpcParams rpc = default)
+        {
+            ExploreWorld.Server?.Throw(rpc.Receive.SenderClientId, FloatingOrigin.Decode(sector, offset), vel);
+            ThrowFxRpc(sector, offset, vel);
+        }
+
+        [Rpc(SendTo.ClientsAndHost)]
+        void ThrowFxRpc(Vector3Int sector, Vector3 offset, Vector3 vel)
+        {
+            if (IsOwner) return;
+            Bolts.Lob(FloatingOrigin.Decode(sector, offset), vel);
         }
 
         [Rpc(SendTo.ClientsAndHost)]

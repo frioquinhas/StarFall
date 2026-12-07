@@ -45,7 +45,7 @@ namespace Starfall.Explore
         readonly List<ulong> remove = new();
         float activateTimer, snapTimer;
 
-        sealed class Bolt { public Transform Frame; public Vector3 Pos, Vel; public float Dmg, Splash, Life; public ulong Owner; public Body Body; public bool Npc; }
+        sealed class Bolt { public Transform Frame; public Vector3 Pos, Vel; public float Dmg, Splash, Life, Grav; public ulong Owner; public Body Body; public bool Npc; public string Cause; }
         readonly List<Bolt> bolts = new();
 
         static float Now => Time.time;
@@ -83,6 +83,47 @@ namespace Starfall.Explore
                 b.Pos = body != null ? body.T.InverseTransformPoint(origin) : origin;
                 b.Vel = body != null ? body.T.InverseTransformDirection(d) * spec.BoltSpeed : d * spec.BoltSpeed;
                 bolts.Add(b);
+            }
+        }
+
+        public const float GrenadeSpeed = 17f, GrenadeFuse = 3.2f, GrenadeDamage = 85f, GrenadeSplash = 6.5f;
+        readonly Dictionary<ulong, float> lastThrow = new();
+
+        /// <summary>An ether grenade: lobbed under the planet's gravity, bursts on contact or when the fuse runs out.</summary>
+        public void Throw(ulong owner, Vector3 origin, Vector3 vel)
+        {
+            if (lastThrow.TryGetValue(owner, out var t) && Now - t < .7f) return;
+            lastThrow[owner] = Now;
+            if (vel.magnitude > GrenadeSpeed * 1.6f) vel = vel.normalized * GrenadeSpeed * 1.6f;
+            var U = Universe.Instance; Body body = null;
+            if (U != null && U.Ready) { body = U.Nearest(origin, out float surf); if (body == null || body.IsStar || surf > 3000) body = null; }
+            var b = new Bolt { Frame = body?.T, Body = body, Dmg = GrenadeDamage, Splash = GrenadeSplash, Life = GrenadeFuse, Owner = owner, Grav = body != null ? body.SurfaceG : 0, Cause = "Apanhado por uma granada de éter" };
+            b.Pos = body != null ? body.T.InverseTransformPoint(origin) : origin;
+            b.Vel = body != null ? body.T.InverseTransformDirection(vel) : vel;
+            bolts.Add(b);
+        }
+
+        public const float SabreReach = 2.4f, SabreDamage = 34f;
+        readonly Dictionary<ulong, float> lastSwing = new();
+
+        /// <summary>A cutlass swing: hits everything within reach in a wide arc in front of the pirate.</summary>
+        public void Melee(ulong owner, Vector3 origin, Vector3 fwd)
+        {
+            if (lastSwing.TryGetValue(owner, out var t) && Now - t < SabreView.SwingTime * .9f) return;
+            lastSwing[owner] = Now;
+            fwd = fwd.normalized;
+            foreach (var c in new List<CreatureState>(Live.Values))
+            {
+                if (c.Act == CreatureAct.Dead) continue;
+                var to = c.Body.T.TransformPoint(c.CentreLocal) - origin;
+                float d = to.magnitude - c.HitRadius;
+                if (d < SabreReach && (d < .4f || Vector3.Dot(to.normalized, fwd) > .3f)) DamageCreature(c, SabreDamage, owner);
+            }
+            foreach (var p in PirateNet.All)
+            {
+                if (p.OwnerClientId == owner || p.Mode == PirateMode.Helm) continue;
+                var to = p.transform.position + p.transform.up - origin;
+                if (to.magnitude < SabreReach + .3f && Vector3.Dot(to.normalized, fwd) > .3f) HurtPirate(p, SabreDamage * .75f, "Trespassado pelo sabre de " + NickOf(owner), owner);
             }
         }
 
@@ -124,10 +165,12 @@ namespace Starfall.Explore
             {
                 var b = bolts[i];
                 var from = b.Frame ? b.Frame.TransformPoint(b.Pos) : b.Pos;
+                if (b.Grav > 0 && b.Frame) b.Vel -= b.Pos.normalized * b.Grav * dt;
                 b.Pos += b.Vel * dt; b.Life -= dt;
                 var to = b.Frame ? b.Frame.TransformPoint(b.Pos) : b.Pos;
                 bool done = b.Life <= 0;
-                if (!done && HitScan(b, from, to, out var at)) { if (b.Splash > 0) Splash(b, at); done = true; }
+                if (done && b.Grav > 0) Splash(b, to);   // fuse ran out
+                else if (!done && HitScan(b, from, to, out var at)) { if (b.Splash > 0) Splash(b, at); done = true; }
                 if (done) bolts.RemoveAt(i);
             }
         }
@@ -180,7 +223,7 @@ namespace Starfall.Explore
             {
                 if (p.Mode == PirateMode.Helm) continue;
                 float d = Vector3.Distance(p.transform.position + p.transform.up, at);
-                if (d < b.Splash) HurtPirate(p, b.Dmg * Mathf.Lerp(.8f, .25f, d / b.Splash) * (p.OwnerClientId == b.Owner ? .4f : 1f), "Apanhado pela explosão de um trovão de mão", b.Npc ? ulong.MaxValue : b.Owner);
+                if (d < b.Splash) HurtPirate(p, b.Dmg * Mathf.Lerp(.8f, .25f, d / b.Splash) * (p.OwnerClientId == b.Owner ? .4f : 1f), b.Cause ?? "Apanhado pela explosão de um trovão de mão", b.Npc ? ulong.MaxValue : b.Owner);
             }
         }
 

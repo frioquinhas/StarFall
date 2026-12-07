@@ -7,7 +7,7 @@ namespace Starfall.Explore
 {
     public static class Sfx
     {
-        public enum Clip { Equip, Vent, Heal, Coins, Click, Overheat, Ready, Hurt, HitMark, Kill, Loot, Dig, Impact, Boom, Growl, Roar }
+        public enum Clip { Equip, Vent, Heal, Coins, Click, Overheat, Ready, Hurt, HitMark, Kill, Loot, Dig, Impact, Boom, Growl, Roar, Swish }
         const int Rate = 44100;
         static readonly Dictionary<Clip, AudioClip> clips = new();
         static readonly Dictionary<int, AudioClip> shots = new();
@@ -45,6 +45,7 @@ namespace Starfall.Explore
                 Clip.Impact => Make("impact", .45f, t => (Noise(t) * .6f * Env(t, .001f, .07f) + Mathf.Sin(t * (300 - t * 300) * 6.283f) * .3f * Env(t, .001f, .1f))),
                 Clip.Boom => Make("boom", 1.6f, t => (Noise(t) * .7f * Env(t, .005f, .35f) + Mathf.Sin(t * (70 - t * 30) * 6.283f) * .6f * Env(t, .01f, .5f))),
                 Clip.Growl => Make("growl", 1.1f, t => Mathf.Sin(t * 90 * 6.283f + Mathf.Sin(t * 31 * 6.283f) * 4) * .4f * Env(t, .15f, .4f) * (1 + Noise(t) * .3f)),
+                Clip.Swish => Make("swish", .3f, t => { float n = Noise(t) * .5f + Noise(t + .0001f) * .5f; return n * Mathf.Sin(t * (900 + t * 2600) * 6.283f) * .45f * Env(t, .07f, .08f); }),
                 _ => Make("roar", 2.4f, t => (Mathf.Sin(t * 55 * 6.283f + Mathf.Sin(t * 17 * 6.283f) * 7) * .5f + Noise(t) * .25f) * Env(t, .3f, .9f)),
             };
             clips[c] = k; return k;
