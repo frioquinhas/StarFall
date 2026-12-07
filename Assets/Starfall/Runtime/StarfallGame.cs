@@ -191,8 +191,10 @@ namespace Starfall
         }
 
         // ---------- server ----------
+        bool rivalsHooked;
         void OnServerStarted()
         {
+            if (!rivalsHooked) { rivalsHooked = true; Starfall.Gameplay.Rivals.RivalServer.ShipRecovered += OnShipRecovered; }
             var u = Instantiate(universePrefab);
             u.GetComponent<UniverseSync>().PendingSeed = seed;
             u.GetComponent<NetworkObject>().Spawn();
@@ -285,6 +287,23 @@ namespace Starfall
             while (enc.GetByteCount(text) > 29) text = text.Substring(0, text.Length - 1);
             return new FixedString32Bytes(text);
         }
+
+        /// <summary>Server: a ship taken back from rival pirates returns to its owner, parked near them.</summary>
+        void OnShipRecovered(string playerId, ShipSpec spec)
+        {
+            if (nm == null || !nm.IsServer || playerId == null || !playerId.StartsWith("client:") || !ulong.TryParse(playerId.Substring(7), out var clientId)) return;
+            if (!nm.ConnectedClients.TryGetValue(clientId, out var cl) || !cl.PlayerObject) return;
+            var near = cl.PlayerObject.transform.position;
+            var pos = near + cl.PlayerObject.transform.right * 80f + Vector3.up * 20f;
+            if (universe.HeatAt(pos) > 0) pos = universe.HomeSpawn(shipsGiven++);
+            var ship = SpawnShipServer(spec, pos, Quaternion.LookRotation(near - pos, Vector3.up));
+            StarterShipGranted?.Invoke(ship, clientId);
+            cl.PlayerObject.GetComponent<PirateNet>().ToastRpc(new FixedString128Bytes(Fs32Text($"A {spec.Name} voltou para ti!")));
+        }
+        static string Fs32Text(string t) { var enc = System.Text.Encoding.UTF8; while (enc.GetByteCount(t) > 120) t = t.Substring(0, t.Length - 1); return t; }
+
+        /// <summary>Server only: spawn a networked ship (gameplay systems use this).</summary>
+        public ShipNet SpawnShipServer(ShipSpec spec, Vector3 pos, Quaternion rot) => SpawnShip(spec, pos, rot);
 
         ShipNet SpawnShip(ShipSpec spec, Vector3 pos, Quaternion rot)
         {
