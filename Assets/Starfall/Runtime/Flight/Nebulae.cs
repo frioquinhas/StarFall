@@ -67,7 +67,11 @@ namespace Starfall.Flight
         public NebulaCloud Current => current;
         public float CurrentDensity => currentDensity;
 
-        void Awake() { Instance = this; }
+        void Awake() { Instance = this; RenderPipelineManager.beginCameraRendering += BeforeCamera; }
+        void OnDestroy() { RenderPipelineManager.beginCameraRendering -= BeforeCamera; }
+        // a camera that jumped (a cut, a test shot) gets the right fog and local clouds in the very frame it renders
+        void BeforeCamera(ScriptableRenderContext ctx, Camera cam) { if (cam == Camera.main && (cam.transform.position - lastCam).sqrMagnitude > 1500f * 1500f) Refresh(cam, 0, true); }
+        Vector3 lastCam;
 
         void Update()
         {
@@ -226,14 +230,14 @@ namespace Starfall.Flight
         }
 
         // ---------------- per frame ----------------
-        void LateUpdate()
+        void LateUpdate() { var cam = Camera.main; if (cam) Refresh(cam, Time.deltaTime, false); }
+
+        void Refresh(Camera cam, float dt, bool snap)
         {
             if (container == null || localRoot == null) return;
-            var cam = Camera.main; if (!cam) return;
-            float dt = Time.deltaTime;
-            var cp = cam.transform.position;
+            var cp = cam.transform.position; lastCam = cp;
             current = CloudAt(cp, out float dens);
-            currentDensity = Mathf.MoveTowards(currentDensity, dens, dt * 1.5f);
+            currentDensity = snap ? dens : Mathf.MoveTowards(currentDensity, dens, dt * 1.5f);
             float k = currentDensity;
             var tint = current != null ? current.Mid : Color.white;
             var tintCore = current != null ? current.Core : Color.white;
@@ -253,7 +257,7 @@ namespace Starfall.Flight
             }
 
             // fog
-            fogWeight = Mathf.MoveTowards(fogWeight, Mathf.Clamp01(k * 1.3f), dt * .8f);
+            fogWeight = snap ? Mathf.Clamp01(k * 1.3f) : Mathf.MoveTowards(fogWeight, Mathf.Clamp01(k * 1.3f), dt * .8f);
             fogVolume.enabled = fogWeight > .002f; fogVolume.weight = fogWeight;
             if (current != null)
             {
@@ -263,6 +267,7 @@ namespace Starfall.Flight
                 fog.meanFreePath.value = current.Dust ? 9000f : Mathf.Lerp(6000f, 1400f, k);
             }
 
+            if (snap) return;
             // lightning in nebulae
             boltAge += dt;
             flash = Mathf.Max(0, flash - dt * 4f);

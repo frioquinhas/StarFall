@@ -91,7 +91,7 @@ namespace Starfall.Net
             return true;
         }
 
-        public ShipNet DockMother => DockedTo.Value != 0 && NetworkManager != null && NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(DockedTo.Value, out var no) && no.TryGetComponent(out ShipNet m) ? m : null;
+        public ShipNet DockMother => IsSpawned && DockedTo.Value != 0 && NetworkManager != null && NetworkManager.SpawnManager != null && NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(DockedTo.Value, out var no) && no.TryGetComponent(out ShipNet m) ? m : null;
 
         public static ShipNet BoatAt(ShipNet mother, int slot)
         {
@@ -340,7 +340,6 @@ namespace Starfall.Net
         void Simulate(float dt, FlightInput inp)
         {
             var U = Universe.Instance;
-            float k = Config.ShipUnit;
             float turn = Info.Turn;
             ang = Vector3.Lerp(ang, new Vector3(inp.Pitch * 1.1f * turn, inp.Yaw * .9f * turn, inp.Roll * 1.6f * turn), 1 - Mathf.Exp(-dt * 4));
             if (!Drive.Jumping) transform.rotation = (transform.rotation * Quaternion.Euler(ang * (Mathf.Rad2Deg * dt))).normalized;
