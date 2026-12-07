@@ -467,6 +467,20 @@ namespace Starfall.Net
             float th = Disabled || Docked ? 0.001f : Drive.Phase == JumpPhase.Travel ? 4.5f + Mathf.Sin(Time.time * 60) * .2f
                 : Mathf.Max(0, thrust) * (Cruise ? 2.2f : 1.6f) + .2f + Drive.Spool * 1.4f + Mathf.Sin(Time.time * 40) * .03f;
             foreach (var f in Model.Flames) f.localScale = new Vector3(1, 1, th);
+            if (Model.Art != null)
+            {
+                // solar sails glow with the starlight they catch (inverse square from the star, gentle curve)
+                var U = Universe.Instance; float light = 1f;
+                if (U != null && U.Ready && U.Star != null)
+                {
+                    var home = U.Bodies.Find(b => b.Planet != null && b.Planet.Index == U.Sys.HomePlanet);
+                    float refD = home != null ? Vector3.Distance(home.Center, U.Star.Center) : 1f;
+                    float d = Mathf.Max(1f, Vector3.Distance(transform.position, U.Star.Center));
+                    light = Mathf.Clamp(Mathf.Sqrt(refD / d), .15f, 2f);
+                }
+                Model.Art.Starlight = light;
+                Model.Art.Throttle = Disabled || Docked ? 0 : Mathf.Clamp01(Mathf.Max(0, thrust) * (Cruise ? 1.4f : 1f));
+            }
         }
 
         public Vector3 HelmWorld => transform.TransformPoint(Model.HelmLocal);
