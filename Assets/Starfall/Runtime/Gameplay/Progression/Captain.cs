@@ -85,6 +85,7 @@ namespace Starfall.Gameplay.Progression
             failed ? 0 : (int)((40 + difficulty * 35 + reward / 25f) * (story ? 1.6f : 1f));
         public static int ForKill(bool boss, bool humanoid) => boss ? 250 : humanoid ? 30 : 15;
         public const int ForLoot = 6;
+        public const int ForMining = 3;
         public const int ForDiscovery = 60;
     }
 }
