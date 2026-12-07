@@ -37,7 +37,7 @@ namespace Starfall
             Application.targetFrameRate = 144;
             SetupCamera();
             universe = gameObject.AddComponent<Universe>();
-            SetupNetwork();
+            try { SetupNetwork(); } catch (System.Exception e) { Debug.LogException(e); }
             if (!Application.isBatchMode)
             {
                 if (FindAnyObjectByType<EventSystem>() == null) { var es = new GameObject("EventSystem"); es.AddComponent<EventSystem>(); es.AddComponent<StandaloneInputModule>(); DontDestroyOnLoad(es); }
@@ -75,6 +75,9 @@ namespace Starfall
             var go = new GameObject("Rede"); DontDestroyOnLoad(go);
             utp = go.AddComponent<UnityTransport>();
             nm = go.AddComponent<NetworkManager>();
+            // a NetworkManager added from code has no config yet (the inspector normally creates it)
+            if (nm.NetworkConfig == null) nm.NetworkConfig = new NetworkConfig();
+            if (nm.NetworkConfig.Prefabs == null) nm.NetworkConfig.Prefabs = new NetworkPrefabs();
             nm.NetworkConfig.NetworkTransport = utp;
             nm.NetworkConfig.EnableSceneManagement = false;
             nm.NetworkConfig.ConnectionApproval = false;
