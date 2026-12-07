@@ -60,6 +60,7 @@ namespace Starfall.Flight
         readonly List<SpriteDef> motes = new(), wisps = new();
         const float MoteBox = 320f, WispBox = 1800f;
         Volume fogVolume; Fog fog; float fogWeight, flash;
+        LocalVolumetricFog localFog; const float FogCell = 1000f;
         Material[] boltMats; Transform bolt, boltGlow; Material boltGlowMat; float boltAge = 99, nextBolt = 3;
         NebulaCloud current; float currentDensity;
         readonly System.Random jitter = new();
@@ -226,6 +227,20 @@ namespace Starfall.Flight
             fog.anisotropy.Override(.55f);
             fog.depthExtent.Override(2500f);
 
+            // true volumetric wisps around the camera: a noise-masked local fog box, snapped to the noise period
+            // so the pattern stays fixed in the world while the box follows the camera
+            var lgo = new GameObject("Nevoeiro volumétrico"); lgo.transform.SetParent(container, false);
+            localFog = lgo.AddComponent<LocalVolumetricFog>();
+            var lp = localFog.parameters;
+            lp.size = Vector3.one * FogCell * 3f;
+            lp.volumeMask = NoiseVolume(Rng.Stream(sys.Seed, "fog3d"), 48);
+            lp.textureTiling = Vector3.one * 3f;
+            lp.textureScrollingSpeed = new Vector3(.004f, .002f, .003f);
+            lp.positiveFade = Vector3.one * .3f; lp.negativeFade = Vector3.one * .3f;
+            lp.meanFreePath = 800f; lp.albedo = Color.white;
+            localFog.parameters = lp;
+            localFog.enabled = false;
+
             // lightning
             var br = Rng.Stream(sys.Seed, "bolts");
             boltMats = new Material[3];
@@ -274,6 +289,18 @@ namespace Starfall.Flight
             }
 
             if (snap) return;
+            if (localFog)
+            {
+                localFog.enabled = current != null && k > .03f;
+                if (localFog.enabled)
+                {
+                    localFog.transform.position = new Vector3(Mathf.Round(cp.x / FogCell) * FogCell, Mathf.Round(cp.y / FogCell) * FogCell, Mathf.Round(cp.z / FogCell) * FogCell);
+                    var lp = localFog.parameters;
+                    lp.albedo = SpriteKit.Saturate(Color.Lerp(current.Mid, current.Core, .3f), 1.2f);
+                    lp.meanFreePath = Mathf.Lerp(4000f, current.Dust ? 1500f : 700f, k);
+                    localFog.parameters = lp;
+                }
+            }
             // lightning in nebulae
             boltAge += dt;
             flash = Mathf.Max(0, flash - dt * 4f);
@@ -307,6 +334,27 @@ namespace Starfall.Flight
             SpriteKit.Build(new[] { new SpriteDef { Size = size * 1.4f, Color = Color.Lerp(c.Core, Color.white, .5f), Cell = -1 } }, g);
             boltAge = 0;
             Lightning?.Invoke(p);
+        }
+
+        /// <summary>Tileable billowing 3D noise for the volumetric fog mask (all channels equal).</summary>
+        static Texture3D NoiseVolume(Rng r, int n)
+        {
+            var nz = new Noise(r); var px = new Color32[n * n * n]; float k = 4f / n;
+            for (int z = 0; z < n; z++)
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        // blend the sample with its wrapped copies so the volume tiles seamlessly
+                        float fx = x / (float)n, fy = y / (float)n, fz = z / (float)n;
+                        float a = nz.Fbm(x * k, y * k, z * k, 4), b = nz.Fbm((x - n) * k, y * k, z * k, 4);
+                        float c = nz.Fbm(x * k, (y - n) * k, z * k, 4), d = nz.Fbm(x * k, y * k, (z - n) * k, 4);
+                        float v = Mathf.Lerp(a, b, fx) * .5f + Mathf.Lerp(a, c, fy) * .25f + Mathf.Lerp(a, d, fz) * .25f;
+                        v = Mathf.Clamp01((v + .15f) * 2.2f); v *= v;
+                        byte bv = (byte)(v * 255); px[(z * n + y) * n + x] = new Color32(bv, bv, bv, bv);
+                    }
+            var t = new Texture3D(n, n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear };
+            t.SetPixels32(px); t.Apply(false, true);
+            return t;
         }
 
         static void Wrap(List<SpriteDef> list, Vector3 cp, float box, Mesh mesh)
