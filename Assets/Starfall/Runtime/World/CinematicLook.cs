@@ -163,7 +163,7 @@ namespace Starfall.World
                     var dayTint = Color.Lerp(tint, new Color(.75f, .82f, 1f), .5f);
                     var nightTint = new Color(.38f, .45f, .95f);
                     fill.color = Color.Lerp(fillColor, Color.Lerp(nightTint, dayTint, day), air);
-                    fill.intensity = Mathf.Lerp(fillIntensity, Mathf.Lerp(.9f, 1.1f, day), air);
+                    fill.intensity = Mathf.Lerp(fillIntensity, Mathf.Lerp(.9f, 1.6f, day), air);
                 }
                 else { fill.color = fillColor; fill.intensity = fillIntensity; }
                 fill.enabled = fill.intensity > .001f;
@@ -186,6 +186,10 @@ namespace Starfall.World
                 bool unlit = m.shader && (m.shader.name.Contains("Unlit") || m.shader.name.StartsWith("Starfall/"));
                 if (unlit || m.renderQueue >= 2500) r.shadowCastingMode = ShadowCastingMode.Off;
             }
+            // the port's lamps (120-260 klm each) washed the whole station in one orange glare: keep them as warm
+            // pools of light, not floodlights
+            foreach (var l in transform.parent.GetComponentsInChildren<Light>(true))
+                if (l.type == LightType.Point && l != camFill && l.intensity > 50000f) l.intensity *= .6f;
         }
 
 #if UNITY_EDITOR
