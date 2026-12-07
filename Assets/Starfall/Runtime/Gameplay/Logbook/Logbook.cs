@@ -141,6 +141,7 @@ namespace Starfall.Gameplay.Screens
                     break;
                 case "fit" when a.Length > 1: Fit(sender, a[1]); break;
                 case "map" when a.Length > 1: BuyMap(sender, a[1]); break;
+                case "hideout": BuildHideout(sender); break;
             }
             Reply(sender, BuildView(sender));
         }
@@ -242,6 +243,16 @@ namespace Starfall.Gameplay.Screens
             if (!portOf.TryGetValue(player, out var port)) { GameplayServer.Notify(player, "Só num porto ou estação."); return; }
             var loc = QuestServer.Instance.Context.Find(port);
             if (loc != null) yard.Buy(sender, (Shipyard.Fitting)f, port, loc.Controller);
+        }
+
+        void BuildHideout(ulong sender)
+        {
+            var hs = Hideouts.HideoutServer.Instance;
+            string player = GameplayServer.PlayerId(sender);
+            if (!hs) return;
+            if (!portOf.TryGetValue(player, out var port)) { GameplayServer.Notify(player, "Só num porto ou estação."); return; }
+            var loc = QuestServer.Instance.Context.Find(port);
+            if (loc != null) hs.Build(sender, port, loc.Controller);
         }
 
         void BuyMap(ulong sender, string gradeText)
@@ -393,6 +404,16 @@ namespace Starfall.Gameplay.Screens
                         (lv > 0 ? Shipyard.YardRules.Describe(f, lv) : "Sem esta melhoria") + " · " + need, sold ? "1" : "0");
                 }
             }
+            if (Hideouts.HideoutServer.Instance)
+            {
+                var hd = Hideouts.HideoutServer.Instance.Of(player);
+                string den = hd.Owned ? qs.Context.Find(hd.LocationId)?.Name ?? "?" : "";
+                int nextH = hd.Owned ? hd.Level + 1 : 1;
+                bool here = portOf.TryGetValue(player, out var hport) && qs.Context.Find(hport) is { } hl && Hideouts.HideoutRules.CanBuildAt(hl.Controller) && (!hd.Owned || hd.LocationId == hport);
+                string info = hd.Owned ? $"{Hideouts.HideoutRules.Name(hd.Level)} em {den} · tributo {Hideouts.HideoutRules.TributePerDay(hd.Level)}/dia, descanso e menos procurado ao voltar" : "Sem esconderijo. Compra um num porto livre ou da Irmandade.";
+                string offer = nextH <= Hideouts.HideoutRules.MaxLevel ? $"{Hideouts.HideoutRules.Name(nextH)}: {Hideouts.HideoutRules.Cost(nextH)} moedas" : "";
+                Line(sb, "H", info, offer, here && offer.Length > 0 ? "1" : "0");
+            }
             if (TalkServer.Instance)
                 foreach (var rumour in TalkServer.Instance.Rumours(3, NetworkManager.Singleton.ServerTime.Time)) Line(sb, "U", rumour);
             return sb.ToString();
@@ -455,7 +476,7 @@ namespace Starfall.Gameplay.Screens
             int shown = 0;
             foreach (var r in rows)
             {
-                if (r[0] != want && !(tab == 3 && r[0] == "R") && !(tab == 4 && r[0] == "T") && !(tab == 5 && (r[0] == "N" || r[0] == "K")) && !(tab == 6 && r[0] == "W")) continue;
+                if (r[0] != want && !(tab == 3 && r[0] == "R") && !(tab == 4 && r[0] == "T") && !(tab == 5 && (r[0] == "N" || r[0] == "K")) && !(tab == 6 && (r[0] == "W" || r[0] == "H"))) continue;
                 shown++;
                 GUILayout.BeginVertical(GUI.skin.box);
                 switch (r[0])
@@ -510,6 +531,11 @@ namespace Starfall.Gameplay.Screens
                         GUILayout.Label($"{r[3]} moedas", small, GUILayout.Width(140));
                         if (GUILayout.Button("Comprar mapa", button, GUILayout.Width(130))) Send("map\u001f" + r[1]);
                         GUILayout.EndHorizontal();
+                        break;
+                    case "H":
+                        GUILayout.Label("Esconderijo", body);
+                        GUILayout.Label(r[1], small);
+                        if (r[3] == "1" && GUILayout.Button((r[1].StartsWith("Sem") ? "Comprar " : "Melhorar para ") + r[2], button)) Send("hideout");
                         break;
                     case "W":
                         GUILayout.Label($"Estaleiro de {r[1]} ({r[2]})", body);
