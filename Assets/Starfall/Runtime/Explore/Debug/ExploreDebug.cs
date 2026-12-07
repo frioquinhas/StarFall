@@ -33,10 +33,13 @@ namespace Starfall.Explore
             if (lines == null)
             {
                 var path = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "AutoTest", "explore.txt"));
-                if (!File.Exists(path)) { lines = new string[0]; return; }
+                if (!File.Exists(path)) { startedAt = Time.time - 1f; return; }
                 lines = File.ReadAllLines(path); line = 0;
                 string id = ""; foreach (var l in lines) if (l.Trim().StartsWith("id ")) id = l.Trim().Substring(3);
-                if (id == "" || id == done) { lines = new string[0]; return; }
+                // only during the AutoTest run that carries this id (AutoTest/active.txt), never on other threads' runs
+                var activePath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "AutoTest", "active.txt"));
+                string active = File.Exists(activePath) ? File.ReadAllText(activePath).Trim() : "";
+                if (id == "" || id == done || id != active) { lines = null; startedAt = Time.time - 1f; return; }
                 done = id; Debug.Log("[Starfall] Explore test " + id);
             }
             if (Time.time < nextAt) return;
