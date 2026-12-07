@@ -167,6 +167,17 @@ namespace Starfall.EditorTools
                             Starfall.UI.GameInput.TestSprint = wp.Length > 3 && wp[3] == "run";
                         }
                     }
+                    // optional "pilot yaw strafe seconds": take the helm of our ship and hold right-arrow (yaw) / A-D (strafe)
+                    var pl = Arg(lines, "pilot");
+                    if (pl != null && me.Ship != null)
+                    {
+                        var pp = pl.Split(' ', System.StringSplitOptions.RemoveEmptyEntries); var ic2 = System.Globalization.CultureInfo.InvariantCulture;
+                        pilotShip = me.Ship; pilotFwd0 = me.Ship.transform.forward; pilotUp0 = me.Ship.transform.up;
+                        me.Ship.RequestHelmRpc();
+                        Starfall.UI.GameInput.TestYaw = float.Parse(pp[0], ic2);
+                        Starfall.UI.GameInput.TestMove = new Vector2(float.Parse(pp[1], ic2), 0);
+                        Starfall.UI.GameInput.TestMoveUntil = Time.time + float.Parse(pp[2], ic2);
+                    }
                     SessionState.SetInt("sf_at_phase", 2); phaseStart = now; return;
                 case 2: // shots, one per few frames
                     var shots = Shots(lines);
@@ -185,6 +196,8 @@ namespace Starfall.EditorTools
                     SessionState.SetInt("sf_at_shot", i + 1); phaseStart = now; return;
             }
         }
+
+        static Starfall.Net.ShipNet pilotShip; static Vector3 pilotFwd0, pilotUp0;
 
         static void Capture(string id, Shot s, bool poseOnly = false)
         {
@@ -266,11 +279,20 @@ namespace Starfall.EditorTools
             Object.DestroyImmediate(tex);
             cam.transform.SetPositionAndRotation(oldPos, oldRot);
             if (rig) rig.enabled = true;
+            if (pilotShip)
+            {
+                var t = pilotShip.transform;
+                // ship forward is -Z: a positive signed angle of -forward about up means it turned to its right
+                float yawDeg = Vector3.SignedAngle(-pilotFwd0, -t.forward, pilotUp0);
+                var lv = Quaternion.Inverse(t.rotation) * pilotShip.Velocity;
+                lock (log) log.AppendLine($"[helm] piloting {pilotShip.LocalPiloting} turned {yawDeg:0.0} deg (+ = right) localVel {lv} (right = -x)");
+            }
             lock (log) log.AppendLine($"[shot] {s.Name} target={s.Target} pos={pos}" + (s.Target == "ground" ? "  " + PlanetLod.DebugInfo() : ""));
         }
 
         static void Finish(string id, string result)
         {
+            pilotShip = null; Starfall.UI.GameInput.TestYaw = 0;
             try
             {
                 var dir = Path.Combine(Root, "out", id); Directory.CreateDirectory(dir);

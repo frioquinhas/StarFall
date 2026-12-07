@@ -12,6 +12,8 @@ namespace Starfall.UI
 
         // AutoTest can hold the movement keys for a while (walk/run animation and collision checks)
         public static Vector2 TestMove; public static float TestMoveUntil; public static bool TestSprint;
+        public static float TestYaw;   // test runs: +1 = right arrow held while TestMoveUntil lasts
+        public static float TestYawNow => Time.time < TestMoveUntil ? TestYaw : 0;
         public static Vector2 Move => Time.time < TestMoveUntil ? TestMove : new Vector2(K(KeyCode.D) - K(KeyCode.A), K(KeyCode.W) - K(KeyCode.S));
         public static float Vertical => K(KeyCode.Space) - K(KeyCode.LeftControl);
         public static float Roll => K(KeyCode.Q) - K(KeyCode.E);

@@ -341,7 +341,7 @@ namespace Starfall.Net
                 Pitch = Mathf.Clamp(stick.y + GameInput.Arrows(KeyCode.UpArrow, KeyCode.DownArrow), -1, 1),
                 // ships fly toward -Z, so their right is -X: +yaw turns right, +roll dips the right side, and
                 // strafing right is -X (Pedro 2026-12-07: right went left)
-                Yaw = Mathf.Clamp(stick.x + GameInput.Arrows(KeyCode.RightArrow, KeyCode.LeftArrow), -1, 1),
+                Yaw = Mathf.Clamp(stick.x + GameInput.Arrows(KeyCode.RightArrow, KeyCode.LeftArrow) + GameInput.TestYawNow, -1, 1),
                 Roll = -GameInput.Roll,
                 Move = new Vector3(-mv.x, GameInput.Vertical, -mv.y),
                 Boost = GameInput.Sprint
