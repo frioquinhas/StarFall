@@ -4,6 +4,8 @@
 //   land <PoiType> [dist]     walk-in position dist metres south of the nearest POI of that type on the home world
 //   fire <n>                  fire n shots toward the POI centre
 //   give <BlasterType> <Rarity>  add and equip a blaster
+//   throw                     lob an ether grenade toward the POI centre
+//   swing                     holster and swing the sabre
 // Nothing here runs in builds.
 #if UNITY_EDITOR
 using System.IO;
@@ -78,6 +80,8 @@ namespace Starfall.Explore
                     for (int i = 0; i < net.Inv.Slots.Length; i++) if (net.Inv.Slots[i].Id == ItemDb.Blaster && BlasterGen.Make(net.Inv.Slots[i].Seed).Type == t) net.Equip(i);
                     break;
                 }
+                case "throw": ExplorerNet.Local?.DebugThrow(target); break;
+                case "swing": ExplorerNet.Local?.DebugSwing(); break;
                 case "fire":
                 {
                     var net = ExplorerNet.Local; if (net == null) return;

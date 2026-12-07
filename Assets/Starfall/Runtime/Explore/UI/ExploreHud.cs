@@ -184,7 +184,7 @@ namespace Starfall.Explore
                 heatFill.color = me.Overheated ? new Color(1f, .35f, .15f) : Color.Lerp(UiKit.Teal, new Color(1f, .6f, .2f), h);
             }
             int nades = me.Inv.Count(ItemDb.GranadaEter);
-            purse.text = $"{me.Inv.Credits:N0} dobrões · {me.Inv.Weight:0}/{me.Inv.MaxWeight:0} kg · Tab porão · Q curar" + (nades > 0 ? $" · T granada ×{nades}" : "");
+            purse.text = $"{me.Inv.Credits:N0} dobrões · {me.Inv.Weight:0}/{me.Inv.MaxWeight:0} kg · Tab porão · Q curar" + (nades > 0 ? $" · T granada ×{nades}" : "") + (me.Drawn ? "" : " · clique: sabre");
 
             bool aiming = ExplorerNet.LocalAiming;
             cross.enabled = armed && !inv.activeSelf; cross.fontSize = aiming ? 30 : 40; cross.color = aiming ? Color.white : new Color(1, 1, 1, .6f);

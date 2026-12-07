@@ -103,6 +103,30 @@ namespace Starfall.Explore
             bolts.Add(b);
         }
 
+        public const float SabreReach = 2.4f, SabreDamage = 34f;
+        readonly Dictionary<ulong, float> lastSwing = new();
+
+        /// <summary>A cutlass swing: hits everything within reach in a wide arc in front of the pirate.</summary>
+        public void Melee(ulong owner, Vector3 origin, Vector3 fwd)
+        {
+            if (lastSwing.TryGetValue(owner, out var t) && Now - t < SabreView.SwingTime * .9f) return;
+            lastSwing[owner] = Now;
+            fwd = fwd.normalized;
+            foreach (var c in new List<CreatureState>(Live.Values))
+            {
+                if (c.Act == CreatureAct.Dead) continue;
+                var to = c.Body.T.TransformPoint(c.CentreLocal) - origin;
+                float d = to.magnitude - c.HitRadius;
+                if (d < SabreReach && (d < .4f || Vector3.Dot(to.normalized, fwd) > .3f)) DamageCreature(c, SabreDamage, owner);
+            }
+            foreach (var p in PirateNet.All)
+            {
+                if (p.OwnerClientId == owner || p.Mode == PirateMode.Helm) continue;
+                var to = p.transform.position + p.transform.up - origin;
+                if (to.magnitude < SabreReach + .3f && Vector3.Dot(to.normalized, fwd) > .3f) HurtPirate(p, SabreDamage * .75f, "Trespassado pelo sabre de " + NickOf(owner), owner);
+            }
+        }
+
         /// <summary>A raider fires its blaster at a pirate. Raiders miss more at range and do less damage than players.</summary>
         void FireNpc(CreatureState c, PirateNet target)
         {
