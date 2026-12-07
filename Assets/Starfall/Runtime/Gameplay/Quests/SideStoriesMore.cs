@@ -2,6 +2,7 @@
 // lost souls, the admiral's daughter, a nebula race, a miners' strike, a black-market heist, a hunter who hunts
 // hunters, and an epilogue that opens after any ending of the main story.
 using System.Collections.Generic;
+using Starfall.Gen;
 using static Starfall.Gameplay.Quests.ObjectiveKind;
 
 namespace Starfall.Gameplay.Quests

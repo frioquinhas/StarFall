@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using NUnit.Framework;
 using Starfall.Core;
+using Starfall.Gen;
 using Starfall.Gameplay;
 using Starfall.Gameplay.Crews;
 using Starfall.Gameplay.Galaxy;
