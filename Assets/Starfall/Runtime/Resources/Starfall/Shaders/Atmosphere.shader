@@ -105,6 +105,7 @@ Shader "Starfall/Atmosphere"
         float3 col = (beta * rayleigh + float3(1.0, 0.9, 0.75) * mie) * sum * (4.0 * _Intensity);
         float3 trans = exp(-odView);
         float alpha = dot(trans, float3(0.3333, 0.3333, 0.3334));
+        if (!sky) { col *= 0.55; alpha = lerp(1.0, alpha, 0.55); }   // moderate haze on ground: the look pass adds its own
         return float4(col, alpha);
     }
     ENDHLSL
