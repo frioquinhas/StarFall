@@ -127,7 +127,7 @@ namespace Starfall.World
 
         // ---- close-up ground detail: HDRP Lit detail map on UV1 (metres on the cube face), so the planet albedo
         // gets grain, pebbles and small bumps up close instead of a smooth smear of the planet-wide texture
-        public const float DetailTile = 7f;   // metres per repeat of the detail texture
+        public const float DetailTile = 11f;   // metres per repeat of the detail texture
         static Texture2D detailTex;
 
         static Material DetailMaterial(Material surface)
@@ -155,7 +155,7 @@ namespace Starfall.World
             var h = new float[S * S];
             var rng = new System.Random(7177);
             int[] periods = { 4, 8, 16, 32, 64, 128 };
-            float[] amps = { .5f, .35f, .25f, .18f, .12f, .07f };
+            float[] amps = { .1f, .14f, .3f, .24f, .16f, .1f };   // weak low octaves: no visible checker from afar, fine grain mips to neutral
             for (int o = 0; o < periods.Length; o++)
             {
                 int P = periods[o]; var lat = new float[P * P];
