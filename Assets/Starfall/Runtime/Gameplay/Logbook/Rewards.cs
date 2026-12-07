@@ -20,6 +20,9 @@ namespace Starfall.Gameplay.Screens
             { "contraband-3", (ItemDb.Eter, 6) },
             { "contraband-4", (ItemDb.GasImpulso, 4) },
             { "star-chart-1", (ItemDb.MapaRasgado, 1) },
+            { "legendary-vaharim-crown", (ItemDb.CoroaCorsario, 1) },
+            { "sky-shard", (ItemDb.JoiaNebulosa, 3) },
+            { "time-log", (ItemDb.GarrafaMapa, 1) },
             { "star-chart-2", (ItemDb.MapaRasgado, 1) },
             { "star-chart-3", (ItemDb.MapaRasgado, 1) },
         };

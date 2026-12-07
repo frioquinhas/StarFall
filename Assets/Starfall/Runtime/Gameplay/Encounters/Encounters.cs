@@ -5,12 +5,13 @@
 using System;
 using System.Collections.Generic;
 using Starfall.Core;
+using Starfall.Gen;
 using Starfall.Gameplay.Quests;
 using static Starfall.Gameplay.Quests.ObjectiveKind;
 
 namespace Starfall.Gameplay.Encounters
 {
-    public enum EncounterKind : byte { DistressCall, Derelict, MerchantInTrouble, Patrol, Smugglers, StardustStorm, WhaleMigration, GhostLights, Legend }
+    public enum SpaceEventKind : byte { DistressCall, Derelict, MerchantInTrouble, Patrol, Smugglers, StardustStorm, WhaleMigration, GhostLights, Legend }
 
     /// <summary>What the encounter roll can look at for one player.</summary>
     public struct EncounterContext
@@ -72,22 +73,22 @@ namespace Starfall.Gameplay.Encounters
         }
 
         /// <summary>Chooses what happens. Returns null when nothing does (most of the time).</summary>
-        public static EncounterKind? Roll(Rng r, EncounterContext ec)
+        public static SpaceEventKind? Roll(Rng r, EncounterContext ec)
         {
-            var w = new List<(EncounterKind, float)>
+            var w = new List<(SpaceEventKind, float)>
             {
-                (EncounterKind.DistressCall, 1f), (EncounterKind.Derelict, 1.2f), (EncounterKind.MerchantInTrouble, 1f),
-                (EncounterKind.Patrol, ec.Wanted > 0 ? 2.5f : 0.6f), (EncounterKind.Smugglers, 0.8f),
-                (EncounterKind.StardustStorm, ec.InNebula ? 2f : 0.5f), (EncounterKind.WhaleMigration, 0.5f),
-                (EncounterKind.GhostLights, ec.InNebula ? 1.5f : 0.2f),
+                (SpaceEventKind.DistressCall, 1f), (SpaceEventKind.Derelict, 1.2f), (SpaceEventKind.MerchantInTrouble, 1f),
+                (SpaceEventKind.Patrol, ec.Wanted > 0 ? 2.5f : 0.6f), (SpaceEventKind.Smugglers, 0.8f),
+                (SpaceEventKind.StardustStorm, ec.InNebula ? 2f : 0.5f), (SpaceEventKind.WhaleMigration, 0.5f),
+                (SpaceEventKind.GhostLights, ec.InNebula ? 1.5f : 0.2f),
             };
             float total = 0; foreach (var (_, x) in w) total += x;
             float pick = r.Next() * total;
             foreach (var (k, x) in w) { pick -= x; if (pick <= 0) return k; }
-            return EncounterKind.Derelict;
+            return SpaceEventKind.Derelict;
         }
 
-        public static Quest Build(WorldContext ctx, EncounterKind kind, EncounterContext ec, int serial, double now, Legend legend = null)
+        public static Quest Build(WorldContext ctx, SpaceEventKind kind, EncounterContext ec, int serial, double now, Legend legend = null)
         {
             var near = ec.NearLocationId != null ? ctx.Find(ec.NearLocationId) : null;
             var q = new Quest
@@ -106,7 +107,7 @@ namespace Starfall.Gameplay.Encounters
             int baseCash = 600 + (int)(ec.Fame * 40) + r.Int(0, 400);
             switch (kind)
             {
-                case EncounterKind.DistressCall:
+                case SpaceEventKind.DistressCall:
                 {
                     bool trap = r.Chance(0.35f);
                     q.Pattern = Pattern.Rescue;
@@ -124,7 +125,7 @@ namespace Starfall.Gameplay.Encounters
                     b.Outcome("ignored", "O sinal apagou-se atrás de ti.");
                     break;
                 }
-                case EncounterKind.Derelict:
+                case SpaceEventKind.Derelict:
                 {
                     q.Pattern = Pattern.LostTreasure;
                     bool haunted = r.Chance(0.3f);
@@ -137,7 +138,7 @@ namespace Starfall.Gameplay.Encounters
                     b.Outcome("ignored", "O destroço perdeu-se no escuro.");
                     break;
                 }
-                case EncounterKind.MerchantInTrouble:
+                case SpaceEventKind.MerchantInTrouble:
                 {
                     q.Pattern = Pattern.ConvoyRaid;
                     Title(b, "Mercador Encurralado", "O mercante {ship} está a ser atacado por saqueadores perto de {loc}. Carrega {good}.");
@@ -149,7 +150,7 @@ namespace Starfall.Gameplay.Encounters
                     b.Outcome("ignored", "Os gritos no rádio calaram-se.");
                     break;
                 }
-                case EncounterKind.Patrol:
+                case SpaceEventKind.Patrol:
                 {
                     q.Pattern = Pattern.Smuggling;
                     Title(b, "Inspeção da " + "{law}", ec.Wanted > 0 ? "Uma fragata da {law} corta-te o caminho: \"Nave pirata, desliga os motores e prepara-te para ser abordada!\""
@@ -167,7 +168,7 @@ namespace Starfall.Gameplay.Encounters
                     b.Outcome("ignored", "Fingiste não ouvir. A patrulha anotou o nome da tua nave.", Effect.Esteem(ec.Lawman, -3));
                     break;
                 }
-                case EncounterKind.Smugglers:
+                case SpaceEventKind.Smugglers:
                 {
                     q.Pattern = Pattern.Smuggling;
                     int price = 200 + r.Int(0, 300);
@@ -179,7 +180,7 @@ namespace Starfall.Gameplay.Encounters
                     b.Outcome("ignored", "A chalupa desapareceu tão depressa como apareceu.");
                     break;
                 }
-                case EncounterKind.StardustStorm:
+                case SpaceEventKind.StardustStorm:
                 {
                     q.Pattern = Pattern.LostTreasure;
                     Title(b, "Tempestade de Poeira Estelar", "Uma muralha de poeira dourada avança. Lá dentro, cristais de estrela valem fortunas... e rasgam velas como papel.");
@@ -191,7 +192,7 @@ namespace Starfall.Gameplay.Encounters
                     b.Outcome("ignored", "A tempestade passou ao lado.");
                     break;
                 }
-                case EncounterKind.WhaleMigration:
+                case SpaceEventKind.WhaleMigration:
                 {
                     q.Pattern = Pattern.LostTreasure;
                     Title(b, "Migração de Baleias Estelares", "Dezenas de baleias estelares nadam em fila, a cantar. Os velhos dizem que levam a campos de coral solar.");
@@ -203,7 +204,7 @@ namespace Starfall.Gameplay.Encounters
                     b.Outcome("ignored", "Ficaste a ver até a última desaparecer. A tripulação ficou calada muito tempo.");
                     break;
                 }
-                case EncounterKind.GhostLights:
+                case SpaceEventKind.GhostLights:
                 {
                     q.Pattern = Pattern.Investigation;
                     bool real = r.Chance(0.5f);
@@ -216,7 +217,7 @@ namespace Starfall.Gameplay.Encounters
                     b.Outcome("ignored", "As luzes apagaram-se uma a uma.");
                     break;
                 }
-                case EncounterKind.Legend:
+                case SpaceEventKind.Legend:
                 {
                     q.Pattern = Pattern.MonsterHunt;
                     q.Legendary = true; q.Difficulty = Math.Clamp(legend.Level, 1, 5);

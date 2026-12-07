@@ -2,6 +2,7 @@
 using System;
 using NUnit.Framework;
 using Starfall.Core;
+using Starfall.Gen;
 using Starfall.Gameplay;
 using Starfall.Gameplay.Encounters;
 using Starfall.Gameplay.Quests;
@@ -26,7 +27,7 @@ namespace Starfall.Tests
             var ctx = World();
             var legends = EncounterForge.Legends(ctx);
             int serial = 0;
-            foreach (EncounterKind k in Enum.GetValues(typeof(EncounterKind)))
+            foreach (SpaceEventKind k in Enum.GetValues(typeof(SpaceEventKind)))
                 for (int n = 0; n < 6; n++)
                 {
                     var ec = new EncounterContext { PlayerId = "client:1", Fame = 30, Wanted = n % 2, Lawman = Faction.Coroa, NearLocationId = "nebula:0", InNebula = true };
@@ -57,8 +58,8 @@ namespace Starfall.Tests
             int calm = 0, hot = 0;
             for (int i = 0; i < 400; i++)
             {
-                if (EncounterForge.Roll(new Rng((uint)i + 1), new EncounterContext { Wanted = 0 }) == EncounterKind.Patrol) calm++;
-                if (EncounterForge.Roll(new Rng((uint)i + 1), new EncounterContext { Wanted = 3 }) == EncounterKind.Patrol) hot++;
+                if (EncounterForge.Roll(new Rng((uint)i + 1), new EncounterContext { Wanted = 0 }) == SpaceEventKind.Patrol) calm++;
+                if (EncounterForge.Roll(new Rng((uint)i + 1), new EncounterContext { Wanted = 3 }) == SpaceEventKind.Patrol) hot++;
             }
             Assert.Greater(hot, calm);
         }

@@ -30,7 +30,7 @@ namespace Starfall.Gameplay.Screens
         readonly Dictionary<string, int> synced = new();   // server: wallet value the client is known to hold
         bool rewardsHooked;
         float lastServerTick;
-        static readonly string[] Tabs = { "Missões", "Quadro", "Encontro", "Tripulação", "Rumores" };
+        static readonly string[] Tabs = { "Missões", "Quadro", "Encontro", "Tripulação", "Capitão", "Rumores" };
         GUIStyle title, body, small, button, box;
         CustomMessagingManager registeredOn;
 
@@ -127,6 +127,10 @@ namespace Starfall.Gameplay.Screens
                     break;
                 case "hire" when a.Length > 1: if (CrewServer.Instance) CrewServer.Instance.Hire(sender, a[1]); break;
                 case "dismiss" when a.Length > 1: if (CrewServer.Instance) CrewServer.Instance.Dismiss(sender, a[1]); break;
+                case "talent" when a.Length > 1:
+                    if (Progression.CaptainServer.Instance && int.TryParse(a[1], out int t) && t >= 0 && t < Progression.CaptainRules.TalentCount)
+                        Progression.CaptainServer.Instance.Spend(sender, (Progression.Talent)t);
+                    break;
             }
             Reply(sender, BuildView(sender));
         }
@@ -152,6 +156,9 @@ namespace Starfall.Gameplay.Screens
                 Grant(player, "credits\u001f" + (cash - known));
             }
         }
+
+        /// <summary>Gives a reward item (by reward id) to a connected player's inventory.</summary>
+        internal static void GrantItem(string player, string rewardId) { if (Instance) Instance.Grant(player, "item\u001f" + rewardId); }
 
         void Grant(string player, string what)
         {
@@ -227,6 +234,17 @@ namespace Starfall.Gameplay.Screens
                 var r = new Starfall.Core.Rng(Starfall.Core.Rng.Hash(player));
                 foreach (var c in CrewServer.Instance.Candidates(clientId)) Line(sb, "R", c.Id, CrewForge.Describe(c, r));
             }
+            if (Progression.CaptainServer.Instance)
+            {
+                var cs = Progression.CaptainServer.Instance.Of(player);
+                int next = Progression.CaptainRules.XpFor(cs.Level + 1);
+                Line(sb, "L", cs.Level.ToString(), Progression.CaptainRules.Title(cs.Level), cs.Xp.ToString(), cs.Level >= Progression.CaptainRules.MaxLevel ? "" : next.ToString(), cs.Points.ToString(), cs.Discovered.Count.ToString());
+                for (int i = 0; i < Progression.CaptainRules.TalentCount; i++)
+                {
+                    var tl = (Progression.Talent)i;
+                    Line(sb, "T", i.ToString(), Progression.CaptainRules.Label(tl), cs.Rank(tl).ToString(), Progression.CaptainRules.Describe(tl));
+                }
+            }
             if (TalkServer.Instance)
                 foreach (var rumour in TalkServer.Instance.Rumours(3, NetworkManager.Singleton.ServerTime.Time)) Line(sb, "U", rumour);
             return sb.ToString();
@@ -257,6 +275,7 @@ namespace Starfall.Gameplay.Screens
             { "bribe", "Subornar" }, { "surrender", "Entregar-me" }, { "flee", "Fugir" }, { "fight", "Lutar" }, { "buy", "Comprar" },
             { "report", "Denunciar" }, { "through", "Atravessar" }, { "around", "Contornar" }, { "follow", "Seguir" }, { "hunt", "Caçar" },
             { "sellout", "Vender-me" }, { "alliance", "Aliança" }, { "protect", "Proteger" }, { "betray", "Trair" },
+            { "free", "Libertar" }, { "keep", "Ficar com ela" }, { "share", "Dividir" }, { "repair", "Reparar" }, { "claim", "Tomar" },
         };
         static string Label(string id) => ChoiceLabels.TryGetValue(id, out var l) ? l : char.ToUpperInvariant(id[0]) + id.Substring(1).Replace('-', ' ');
 
@@ -284,11 +303,11 @@ namespace Starfall.Gameplay.Screens
             tab = GUILayout.Toolbar(tab, Tabs, button);
             GUILayout.Space(8);
             scroll = GUILayout.BeginScrollView(scroll);
-            string want = tab switch { 0 => "A", 1 => "B", 2 => "E", 3 => "C", _ => "U" };
+            string want = tab switch { 0 => "A", 1 => "B", 2 => "E", 3 => "C", 4 => "L", _ => "U" };
             int shown = 0;
             foreach (var r in rows)
             {
-                if (r[0] != want && !(tab == 3 && r[0] == "R")) continue;
+                if (r[0] != want && !(tab == 3 && r[0] == "R") && !(tab == 4 && r[0] == "T")) continue;
                 shown++;
                 GUILayout.BeginVertical(GUI.skin.box);
                 switch (r[0])
@@ -319,6 +338,18 @@ namespace Starfall.Gameplay.Screens
                         GUILayout.Label("Para contratar: " + r[2], small);
                         if (GUILayout.Button("Contratar", button, GUILayout.Width(120))) Send("hire\u001f" + r[1]);
                         break;
+                    case "L":
+                        GUILayout.Label($"Nível {r[1]} · {r[2]}", title);
+                        GUILayout.Label(r[4].Length > 0 ? $"Experiência {r[3]} / {r[4]}" : $"Experiência {r[3]} (nível máximo)", body);
+                        GUILayout.Label($"Pontos de talento: {r[5]} · Mundos descobertos: {r[6]}", small);
+                        break;
+                    case "T":
+                        GUILayout.BeginHorizontal();
+                        GUILayout.Label($"{r[2]}  {r[3]}/5", body, GUILayout.Width(180));
+                        GUILayout.Label(r[4], small);
+                        if (GUILayout.Button("+", button, GUILayout.Width(40))) Send("talent\u001f" + r[1]);
+                        GUILayout.EndHorizontal();
+                        break;
                     case "U":
                         GUILayout.Label("“" + r[1] + "”", body);
                         break;
@@ -329,7 +360,7 @@ namespace Starfall.Gameplay.Screens
                 GUILayout.Label(tab switch
                 {
                     0 => "Nenhuma missão ativa. Vê o quadro.", 1 => "O quadro está vazio. Volta amanhã.", 2 => "Nada à vista. O espaço está calmo.",
-                    3 => "Sem tripulação. Procura marinheiros num porto ou estação.", _ => "Ninguém fala de nada."
+                    3 => "Sem tripulação. Procura marinheiros num porto ou estação.", 4 => "A carregar...", _ => "Ninguém fala de nada."
                 }, small);
             GUILayout.EndScrollView();
             GUILayout.Label("L ou Esc para fechar", small);
