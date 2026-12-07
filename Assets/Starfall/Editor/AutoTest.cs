@@ -84,7 +84,7 @@ namespace Starfall.EditorTools
                 SessionState.SetString("sf_at_id", id);
                 try { File.WriteAllText(Path.Combine(Root, "active.txt"), id); } catch { }
                 SessionState.SetInt("sf_at_phase", 0);
-                SessionState.SetInt("sf_at_shot", 0);
+                SessionState.SetInt("sf_at_shot", 0); SessionState.SetInt("sf_at_posed", -1);
                 lock (log) log.Clear();
                 Status("starting " + id);
                 EditorApplication.EnterPlaymode();
@@ -161,12 +161,18 @@ namespace Starfall.EditorTools
                     int i = SessionState.GetInt("sf_at_shot", 0);
                     if (i >= shots.Count) { Finish(id, "ok"); return; }
                     if (now - phaseStart < .6) return;
+                    // ground shots: park the camera first and give the terrain LOD a few seconds to stream in
+                    if (shots[i].Target == "ground" && SessionState.GetInt("sf_at_posed", -1) != i)
+                    {
+                        try { Capture(id, shots[i], true); } catch (System.Exception e) { lock (log) log.AppendLine("[Pose] " + e.Message); }
+                        SessionState.SetInt("sf_at_posed", i); phaseStart = now + 4.5; return;
+                    }
                     try { Capture(id, shots[i]); } catch (System.Exception e) { lock (log) log.AppendLine("[Capture] " + shots[i].Name + ": " + e); }
                     SessionState.SetInt("sf_at_shot", i + 1); phaseStart = now; return;
             }
         }
 
-        static void Capture(string id, Shot s)
+        static void Capture(string id, Shot s, bool poseOnly = false)
         {
             var cam = Camera.main; if (cam == null) throw new System.Exception("sem câmara");
             var rig = cam.GetComponent<CameraRig>();
@@ -183,6 +189,15 @@ namespace Starfall.EditorTools
                 case "planet":
                     var b = U.Nearest(me ? me.transform.position : Vector3.zero, out _); pivot = b != null ? b.Center : Vector3.zero; break;
                 case "wide": pivot = me ? me.transform.position : Vector3.zero; break;
+                case "ground":   // the terrain right under the pirate, framed with the local up
+                {
+                    var gb = U.Nearest(me ? me.transform.position : Vector3.zero, out _);
+                    if (gb == null || gb.IsStar) { pivot = Vector3.zero; break; }
+                    var gup = ((me ? me.transform.position : gb.Center + Vector3.up) - gb.Center).normalized;
+                    pivot = gb.Center + gup * (PlanetTerrain.GroundUnder(gb, gb.Center + gup) + 2f);
+                    var tan = Vector3.ProjectOnPlane(Vector3.forward, gup); if (tan.sqrMagnitude < .01f) tan = Vector3.ProjectOnPlane(Vector3.right, gup);
+                    frame = Quaternion.LookRotation(tan.normalized, gup); break;
+                }
                 default:
                     if (Starfall.Flight.FlightTestHooks.TryTarget(s.Target, out pivot, out frame)) break;
                     pivot = me ? me.transform.position + me.transform.up * 1.6f : Vector3.zero; frame = me && me.Ship ? me.Ship.transform.rotation : Quaternion.identity; break;
@@ -192,6 +207,7 @@ namespace Starfall.EditorTools
             if (rig) rig.enabled = false;
             var oldPos = cam.transform.position; var oldRot = cam.transform.rotation;
             cam.transform.SetPositionAndRotation(pos, rot);
+            if (poseOnly) return;   // the rig stays off so the camera holds still until the real capture
             var rt = RenderTexture.GetTemporary(1600, 900, 24, RenderTextureFormat.ARGB32);
             bool done = false;
             var req = new RenderPipeline.StandardRequest { destination = rt };

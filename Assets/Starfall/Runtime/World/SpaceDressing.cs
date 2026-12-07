@@ -125,7 +125,7 @@ namespace Starfall.World
                 m.SetColor("_Color", col); m.SetFloat("_Intensity", 1.9f);
                 mr.sharedMaterial = m;
             }
-            var corona = star.Find("Coroa"); if (corona && corona.TryGetComponent(out MeshRenderer cr)) cr.enabled = false;
+            var corona = star.Find("Coroa"); if (corona && corona.TryGetComponent(out MeshRenderer coronaR)) coronaR.enabled = false;
             // layered glows: tight bright rim, warm halo, very wide faint bloom
             var tex = TextureGen.Radial(Color.white, new Color(1, 1, 1, .5f), .15f);
             var layers = new[] { (1.12f, 1.1f), (1.5f, .55f), (2.6f, .22f), (6f, .07f), (16f, .02f) };
