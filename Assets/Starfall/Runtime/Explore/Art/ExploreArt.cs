@@ -93,6 +93,29 @@ namespace Starfall.Explore
             return m;
         });
 
+        static Texture2D hideNormal;
+        /// <summary>Creature hide: the species' colour broken by spots, stripes or mottled scales, over a fine scaly bump.</summary>
+        public static Material Hide(Color skin, Color accent, int pattern) => Build($"hide{skin}{accent}{pattern}", () =>
+        {
+            float seed = (skin.r * 13 + skin.g * 7 + accent.b * 3 + pattern) * 10;
+            var alb = Tex(128, true, (u, v) =>
+            {
+                float n = TF(u, v, 10, 3, seed), k;
+                switch (pattern % 3)
+                {
+                    case 0: k = Mathf.SmoothStep(.18f, .26f, TF(u, v, 14, 2, seed + 5)); break;                                   // leopard spots
+                    case 1: k = Mathf.SmoothStep(.35f, .65f, Mathf.Sin(u * Mathf.PI * 2 * 9 + TF(u, v, 4, 2, seed) * 6) * .5f + .5f); break;   // wavy stripes
+                    default: k = Mathf.Clamp01(TF(u, v, 22, 2, seed + 9) * 2.5f + .5f); break;                                    // mottled scales
+                }
+                var c = Color.Lerp(skin, Color.Lerp(skin, accent, .55f) * .8f, k) * (.88f + n * .2f);
+                c.a = 1; return c;
+            });
+            var m = Mats.Lit(Color.white, .32f, 0, alb);
+            if (!hideNormal) hideNormal = NormalFrom((u, v) => { float cx = Mathf.Repeat(u * 24, 1) - .5f, cy = Mathf.Repeat(v * 24 + Mathf.Floor(u * 24) * .5f, 1) - .5f; return 1 - Mathf.Sqrt(cx * cx + cy * cy) + TF(u, v, 30, 2) * .3f; }, 128, 1.2f);
+            Normal(m, hideNormal, .5f);
+            return m;
+        });
+
         public static Material Wood() => Build("wood", () =>
         {
             float H(float u, float v) { float plank = Mathf.Repeat(v * 6, 1); float seam = Mathf.SmoothStep(0, .04f, plank) * Mathf.SmoothStep(1, .96f, plank); return seam * .7f + TF(u * 4, v, 10, 3) * .3f; }
