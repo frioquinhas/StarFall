@@ -143,7 +143,7 @@ namespace Starfall.Art
                 "SFA_Rope" => Textured("SFA_Rope", Color.white, .1f, 0),
                 "SFA_Leather" => Textured("SFA_Leather", Color.white, .35f, 0),
                 "SFA_Rock" => Textured("SFA_Rock", Color.white, .1f, 0),
-                "SFA_SolarSail" => Sail(p.sail, f == Faction.Irmandade ? .35f : 1f),
+                "SFA_SolarSail" => Sail(p.sail, f == Faction.Irmandade ? .6f : 1f),
                 "SFA_FinSail" => Sail(p.sail * new Color(.5f, .4f, .34f), .5f),
                 "SFA_Glass" => Emissive(new Color(.12f, .07f, .03f), new Color(1f, .6f, .26f) * .55f),
                 "SFA_Lantern" => Emissive(new Color(1f, .85f, .55f), new Color(1f, .78f, .45f) * 1.3f),

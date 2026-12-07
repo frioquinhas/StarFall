@@ -3,6 +3,8 @@
 // animates the solar sails (they brighten with starlight and pulse while the engine draws power).
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.HighDefinition;
 
 namespace Starfall.Art
 {
@@ -36,6 +38,46 @@ namespace Starfall.Art
                 if (b.z > s.z) model.localRotation = Quaternion.Euler(0, 180, 0) * model.localRotation;
             }
             transform.localScale = Vector3.one * metresPerUnit;
+            AddLights();
+        }
+
+        public readonly List<Light> Lights = new();
+
+        // Warm lantern pools on deck plus one soft, specular-free fill over the ship, so the hull and deck read
+        // like the film (amber lamplight, never pitch-black shadows) under the game's EV 0 space lighting.
+        // Kept dim on purpose: Pedro found strong lights blinding.
+        void AddLights()
+        {
+            float k = MetresPerUnit / 2.5f;                       // 1 for a corvette-sized ship
+            Vector3 up = transform.up;
+            foreach (var m in MarkersWithPrefix("Mast_"))
+                Lamp("DeckLamp_" + m.name, m.position + up * 2.2f * k, new Color(1f, .7f, .42f), 320f * k * k, 13f * k, false);
+            if (Markers.TryGetValue("Helm", out var helm))
+                Lamp("HelmLamp", helm.position + up * 2.6f * k, new Color(1f, .68f, .38f), 260f * k * k, 10f * k, false);
+            if (Markers.TryGetValue("Stern", out var stern))
+                Lamp("SternLamp", stern.position + up * 1.5f * k, new Color(1f, .62f, .32f), 220f * k * k, 9f * k, false);
+            // fill: high over mid-ship, lights deck, sails and hull sides softly, no highlights
+            if (Markers.TryGetValue("Bow", out var bow) && Markers.TryGetValue("Stern", out var st))
+            {
+                var mid = (bow.position + st.position) * .5f + up * 14f * k;
+                var f = Lamp("ShipFill", mid, new Color(.85f, .72f, .62f), 2600f * k * k, 48f * k, false);
+                var hd = f.GetComponent<HDAdditionalLightData>(); if (hd) hd.affectSpecular = false;
+            }
+        }
+
+        Light Lamp(string name, Vector3 worldPos, Color c, float lumen, float range, bool shadows)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            go.transform.position = worldPos;
+            var l = go.AddComponent<Light>();
+            if (!go.GetComponent<HDAdditionalLightData>()) go.AddComponent<HDAdditionalLightData>();
+            l.type = LightType.Point; l.color = c;
+            l.intensity = lumen;                               // HDRP point lights are in lumen
+            l.range = range;
+            l.shadows = shadows ? LightShadows.Soft : LightShadows.None;
+            Lights.Add(l);
+            return l;
         }
 
         public void CollectRenderers()
