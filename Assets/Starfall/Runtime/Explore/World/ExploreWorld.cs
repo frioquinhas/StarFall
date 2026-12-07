@@ -61,6 +61,7 @@ namespace Starfall.Explore
             foreach (var kv in creatures) if (!kv.Value.Dead && Time.time - kv.Value.LastSeen > 1.5f) drop.Add(kv.Key);
             foreach (var id in drop) { if (creatures[id]) Destroy(creatures[id].gameObject); creatures.Remove(id); }
             Discoveries(me);
+            Flora.Tick(me);
         }
 
         void ResetAll()
@@ -69,7 +70,7 @@ namespace Starfall.Explore
             foreach (var c in creatures.Values) if (c) Destroy(c.gameObject);
             foreach (var c in carcasses.Values) if (c) Destroy(c.gameObject);
             views.Clear(); creatures.Clear(); carcasses.Clear(); opened.Clear(); discovered.Clear(); discoveredKey = null;
-            Server = null; currentBody = null; ExploreCollision.Clear(); Bolts.Clear();
+            Server = null; currentBody = null; ExploreCollision.Clear(); Bolts.Clear(); Flora.Clear();
         }
 
         // ---------------- streaming ----------------

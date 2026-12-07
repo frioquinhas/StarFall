@@ -91,9 +91,11 @@ namespace Starfall.Explore
         public static void Clear() => active.Clear();
 
         /// <summary>Pushes a world position out of any solid piece near it. Returns the corrected position.</summary>
-        public static Vector3 Resolve(Body body, Vector3 world, ref Vector3 vel, float radius = .35f)
+        public static Vector3 Resolve(Body body, Vector3 world, ref Vector3 vel, float radius = .35f, bool flora = true)
         {
-            if (body == null || active.Count == 0) return world;
+            if (body == null) return world;
+            if (flora) world = ResolveFlora(body, world, ref vel, radius);
+            if (active.Count == 0) return world;
             for (int n = 0; n < active.Count; n++)
             {
                 var (b, poi) = active[n]; if (b != body) continue;
@@ -134,6 +136,22 @@ namespace Starfall.Explore
             return world;
         }
 
+        static Vector3 ResolveFlora(Body body, Vector3 world, ref Vector3 vel, float radius)
+        {
+            if (Flora.SolidsBody != body) return world;
+            var local = body.T.InverseTransformPoint(world); bool moved = false;
+            foreach (var (g, r) in Flora.Solids)
+            {
+                var d = local - g; if (d.sqrMagnitude > 64) continue;
+                var up = g.normalized; float h = Vector3.Dot(d, up); if (h > r * 6 + 2 || h < -1) continue;
+                var flat = d - up * h; float m = flat.magnitude, rr = r + radius;
+                if (m < rr && m > 1e-4f) { local += flat / m * (rr - m); moved = true; }
+            }
+            if (!moved) return world;
+            var nw = body.T.TransformPoint(local); var push = (nw - world).normalized; float vn = Vector3.Dot(vel, push); if (vn < 0) vel -= push * vn;
+            return nw;
+        }
+
         /// <summary>True if the segment hits a solid piece; returns the hit point.</summary>
         public static bool Raycast(Body body, Vector3 from, Vector3 to, out Vector3 hit)
         {
@@ -143,7 +161,7 @@ namespace Starfall.Explore
             for (int i = 1; i <= steps; i++)
             {
                 var p = Vector3.Lerp(from, to, i / (float)steps); var v = Vector3.zero;
-                var q = Resolve(body, p, ref v, 0);
+                var q = Resolve(body, p, ref v, 0, false);
                 if ((q - p).sqrMagnitude > 1e-4f) { hit = prev; return true; }
                 prev = p;
             }

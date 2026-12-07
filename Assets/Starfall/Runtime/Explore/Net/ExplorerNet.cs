@@ -220,6 +220,17 @@ namespace Starfall.Explore
             view?.Recoil();
         }
 
+#if UNITY_EDITOR
+        /// <summary>Test hook: fire the drawn blaster at a world point, ignoring cooldown.</summary>
+        public void DebugFire(Vector3 at)
+        {
+            var spec = Spec; if (spec == null) return;
+            var muzzle = view != null ? view.Muzzle : transform.position + transform.up * 1.3f;
+            var dir = (at - muzzle).normalized; uint seed = (uint)(OwnerClientId * 7919u) ^ (++shotCounter * 2654435761u);
+            Bolts.Shoot(muzzle, dir, spec, seed, true); FireRpc(muzzle, dir, spec.Seed, seed); view?.Recoil();
+        }
+#endif
+
         // ---------------- looting ----------------
         void Interact(float dt)
         {
