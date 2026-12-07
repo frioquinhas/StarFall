@@ -440,6 +440,8 @@ namespace Starfall.Explore
                 }
             }
             foreach (var bt in batches) { bt.World = new Matrix4x4[bt.Local.Count]; bt.WorldFar = new Matrix4x4[bt.LocalFar.Count]; }
+            if (Application.isEditor && shaftSpots.Count > 0 && Universe.Instance != null)
+                Debug.Log($"[Starfall] Flora: {shaftSpots.Count} sun shafts, sun elevation {Vector3.Dot(local.normalized, Universe.Instance.SunwardLocal(b)):0.00}");
         }
 
         static void Draw()
@@ -459,7 +461,7 @@ namespace Starfall.Explore
         {
             int n = shaftSpots.Count; var U = Universe.Instance; if (n == 0 || U == null || U.Star == null) return;
             var sunLocal = U.SunwardLocal(body);
-            float elev = Vector3.Dot(builtAt.normalized, sunLocal), day = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.08f, .4f, elev));
+            float elev = Vector3.Dot(builtAt.normalized, sunLocal), day = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.02f, .3f, elev));
             if (day <= .01f) return;
             if (!shaftMesh)
             {
@@ -475,7 +477,7 @@ namespace Starfall.Explore
                 shaftMesh = mb.ToMesh("shaft", true);
                 shaftMat = new Material(ExploreArt.Shaft());
             }
-            shaftMat.SetColor("_UnlitColor", new Color(1f, .86f, .6f) * (.1f * day));
+            shaftMat.SetColor("_UnlitColor", new Color(1f, .86f, .6f) * (.38f * day));
             if (shaftMats.Length < n) shaftMats = new Matrix4x4[n];
             // the shaft leans toward the sun; a slanting sun makes longer shafts
             for (int i = 0; i < n; i++)
