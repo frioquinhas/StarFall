@@ -51,7 +51,8 @@ namespace Starfall.Explore
                     var barrel = gun.InverseTransformDirection(muzzle.position - grip.position);
                     if (barrel.sqrMagnitude > 1e-6f)
                     {
-                        var fix = Quaternion.FromToRotation(barrel.normalized, Vector3.forward);
+                        // screenshots (explore-07/09) show the exported markers put the muzzle toward the stock, so aim the grip→muzzle line backwards
+                        var fix = Quaternion.FromToRotation(barrel.normalized, Vector3.back);
                         lib.transform.localRotation = fix * lib.transform.localRotation;
                         var upNow = gun.InverseTransformDirection(lib.transform.up);
                         float roll = Vector3.SignedAngle(Vector3.ProjectOnPlane(upNow, Vector3.forward), Vector3.up, Vector3.forward);
@@ -59,6 +60,21 @@ namespace Starfall.Explore
                     }
                 }
                 if (grip) lib.transform.localPosition += gun.InverseTransformPoint(lib.transform.position) - gun.InverseTransformPoint(grip.position);
+                if (grip && muzzle != lib.transform)
+                {
+                    // bolts leave from the true barrel end: the model's furthest point along +Z
+                    float reach = .3f;
+                    foreach (var rend in lib.GetComponentsInChildren<Renderer>())
+                    {
+                        var bb = rend.bounds;
+                        for (int ci = 0; ci < 8; ci++)
+                        {
+                            var corner = bb.center + Vector3.Scale(bb.extents, new Vector3((ci & 1) == 0 ? -1 : 1, (ci & 2) == 0 ? -1 : 1, (ci & 4) == 0 ? -1 : 1));
+                            reach = Mathf.Max(reach, gun.InverseTransformPoint(corner).z);
+                        }
+                    }
+                    var tipT = new GameObject("Boca").transform; tipT.SetParent(gun, false); tipT.localPosition = new Vector3(0, .03f, reach); muzzle = tipT;
+                }
                 // the ether crystal still glows on top so heat shows on every gun
                 crystalMat = new Material(ExploreArt.Glowing(Color.Lerp(spec.Bolt, Color.white, .5f), spec.Bolt, 1.2f));
                 crystalT = ExploreArt.Part(gun, ExploreArt.Crystal(), crystalMat, new Vector3(0, .07f, .08f), Quaternion.Euler(90, 0, 0), new Vector3(.035f, .08f, .035f), false);
