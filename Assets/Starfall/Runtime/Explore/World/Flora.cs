@@ -432,7 +432,7 @@ namespace Starfall.Explore
                         if (k.Far != null && dist < 75 && shaftSpots.Count < 24 && hs < .35f)
                         {
                             var side = rot * new Vector3(Mathf.Cos(hs * 40), 0, Mathf.Sin(hs * 40)) * sc * .45f;
-                            shaftSpots.Add((SurfaceQuery.Ground(b, (g + side).normalized), sc * (.4f + hs * .5f), sc * 1.6f));   // wide, soft beams
+                            shaftSpots.Add((SurfaceQuery.Ground(b, (g + side).normalized), sc * (.4f + hs * .5f), sc * .95f));   // wide, soft beams
                         }
                     }
                 }
@@ -476,7 +476,7 @@ namespace Starfall.Explore
                 shaftMesh = mb.ToMesh("shaft", true);
                 shaftMat = new Material(ExploreArt.Shaft());
             }
-            shaftMat.SetColor("_UnlitColor", new Color(1f, .86f, .6f) * (.85f * day));
+            shaftMat.SetColor("_UnlitColor", new Color(1f, .86f, .6f) * (.65f * day));
             // plain renderers under the planet (instanced drawing of the additive shader showed nothing)
             if (!shaftRoot || shaftRoot.parent != body.T)
             {

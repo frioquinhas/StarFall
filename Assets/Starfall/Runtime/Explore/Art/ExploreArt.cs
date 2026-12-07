@@ -238,7 +238,7 @@ namespace Starfall.Explore
         {
             var tex = Tex(64, true, (u, v) =>
             {
-                float across = Mathf.Pow(Mathf.Sin(u * Mathf.PI), 1.3f), ends = SS(0, .25f, v) * SS(1, .55f, v);
+                float across = Mathf.Pow(Mathf.Sin(u * Mathf.PI), 1.6f), ends = SS(0, .12f, v) * (1 - SS(.3f, .92f, v));   // brightest near the ground, dissolving up into the crowns
                 float streak = .75f + .25f * Mathf.Sin(u * 37 + Mathf.Sin(u * 11) * 3);
                 float k = across * ends * streak; return new Color(k, k, k, k);
             });
