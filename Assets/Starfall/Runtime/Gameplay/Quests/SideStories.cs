@@ -44,6 +44,7 @@ namespace Starfall.Gameplay.Quests
             r = Rng.Stream(ctx.UniverseSeed, "side-stories");
             Cook(); Cartographer(); GhostShip(); Orphans(); Tournament(); Library(); Inquisitor(); Leviathan();
             RumWar(); Lighthouse(); AdmiralsDaughter(); NebulaRace(); Miners(); BlackMarket(); HunterOfHunters(); LastAnchor();
+            ExtraChains();
         }
 
         /// <summary>The next quest of every unlocked chain the player has not finished, as fresh copies.</summary>
