@@ -98,9 +98,17 @@ namespace Starfall.Art
             if (k < 0) return;
             if (k != current || oneShot) mixer.GetInput(k).SetTime(0);
             current = k; fadeTime = Mathf.Max(.01f, fade);
+            if (fade <= .01f) Snap();
             if (oneShot) { oneShotLeft = Clips[clip].length - fade; }
         }
         float fadeTime = .2f;
+
+        // jump straight to the current clip (no bind/T-pose frames while weights fade in, even at timeScale 0)
+        void Snap()
+        {
+            for (int i = 0; i < weights.Count; i++) { weights[i] = i == current ? 1 : 0; mixer.SetInputWeight(i, weights[i]); }
+            if (graph.IsValid()) graph.Evaluate(0);
+        }
 
         string Pick()
         {
@@ -130,7 +138,8 @@ namespace Starfall.Art
                     mixer.GetInput(k).SetSpeed(rate);
                 }
             }
-            float step = Time.deltaTime / fadeTime;
+            // unscaled so a paused game (timeScale 0, photo mode, menus) still finishes the blend instead of freezing mid-way
+            float step = Time.unscaledDeltaTime / fadeTime;
             float total = 0;
             for (int i = 0; i < weights.Count; i++)
             {
