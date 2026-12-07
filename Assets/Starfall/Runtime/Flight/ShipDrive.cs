@@ -68,7 +68,7 @@ namespace Starfall.Flight
     public sealed class ShipDrive
     {
         // tuning, public so the real-scale work can retune without touching the logic
-        public static float CruiseAccel = 6000f, CruiseCap = 60000f, NebulaCruiseCap = 2500f, SailTime = 2.6f;
+        public static float CruiseAccel = 15000f, CruiseCap = 150000f, NebulaCruiseCap = 2500f, SailTime = 2.6f;
 
         public DriveTier Tier { get; private set; }
         public JumpPhase Phase { get; private set; }
@@ -182,6 +182,8 @@ namespace Starfall.Flight
                 if (Tier == DriveTier.Cruzeiro)
                 {
                     float cap = Mathf.Lerp(CruiseCap, NebulaCruiseCap, Mathf.Clamp01(neb * 2.5f));
+                    // planets are huge now (tens of km): ease off when a surface is close, never above ~1/8 of the gap per second
+                    if (near != null && !float.IsNaN(surf) && surf > 0) cap = Mathf.Min(cap, Mathf.Max(3000f, surf / 8f));
                     o.Accel = Mathf.Lerp(info.Accel * k, CruiseAccel, SailOpen * SailOpen);
                     o.Cap = Mathf.Lerp(info.Accel * 4.8f * k, cap, SailOpen);
                     o.ForceForward = SailOpen > .05f;

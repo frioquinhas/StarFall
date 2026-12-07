@@ -14,7 +14,7 @@ namespace Starfall.World
 {
     public sealed class SpaceDressing : MonoBehaviour
     {
-        const float SkyDistance = 1.2e6f, MoteBox = 160f;
+        const float SkyDistance = 3.5e7f, MoteBox = 160f;
         Transform skyRoot; readonly List<Transform> motes = new(); readonly List<(Material m, Transform t, float speed)> coronaSpin = new();
 
         public static SpaceDressing Build(StarSystem sys, Transform root, float starRadius)
