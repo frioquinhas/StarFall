@@ -12,7 +12,10 @@ namespace Starfall.Explore
     {
         const float PatchRadius = 9000f, MaxAltitude = 20000f, Lift = .25f;
         Material mat; MeshRenderer mr; Light sun; float sunSearchAt; Body meshFor;
-        MeshFilter mf;
+        MeshFilter mf; Vector3 refL = new(float.NaN, 0, 0); readonly float[] ph0 = new float[8];
+        // must match WD/WL in Ocean.shader
+        static readonly Vector3[] WD = { new(.80f, .10f, .59f), new(-.30f, .62f, .72f), new(.55f, -.70f, .45f), new(-.85f, -.20f, .48f), new(.12f, .95f, -.28f), new(.66f, .44f, -.61f), new(-.52f, .31f, -.80f), new(.27f, -.42f, -.87f) };
+        static readonly float[] WL = { 61, 37, 23, 14.5f, 9.1f, 5.7f, 3.3f, 2.1f };
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -91,7 +94,21 @@ namespace Starfall.Explore
             mat.SetColor("_Sky", air * 1.2f);
             mat.SetVector("_SunDir", sunDir); mat.SetColor("_SunCol", sunCol);
             mat.SetFloat("_Fade", PatchRadius); mat.SetFloat("_Rough", .5f);
-            mat.SetMatrix("_PlanetW2L", b.T.worldToLocalMatrix); mat.SetMatrix("_PlanetL2W", b.T.localToWorldMatrix);
+            // waves are computed around a reference point snapped near the camera; their phase there comes from doubles
+            var camL = b.T.InverseTransformPoint(cp);
+            var snapped = new Vector3(Mathf.Round(camL.x / 2000f) * 2000f, Mathf.Round(camL.y / 2000f) * 2000f, Mathf.Round(camL.z / 2000f) * 2000f);
+            if (snapped != refL)
+            {
+                refL = snapped;
+                for (int k = 0; k < 8; k++)
+                {
+                    double kk = 2 * System.Math.PI / WL[k];
+                    double ph = ((double)refL.x * WD[k].x + (double)refL.y * WD[k].y + (double)refL.z * WD[k].z) * kk;
+                    ph0[k] = (float)(ph % (2 * System.Math.PI));
+                }
+            }
+            mat.SetFloatArray("_Ph0", ph0); mat.SetVector("_Ref", refL);
+            mat.SetMatrix("_PlanetW2L", Matrix4x4.Translate(-refL) * b.T.worldToLocalMatrix); mat.SetMatrix("_PlanetL2W", b.T.localToWorldMatrix);
         }
     }
 }
