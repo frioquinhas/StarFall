@@ -219,7 +219,7 @@ namespace Starfall.World
             var fog = prof.Add<Fog>(true); fog.enabled.Override(false);
             var shadows = prof.Add<HDShadowSettings>(true); shadows.maxShadowDistance.Override(600f);
             // painterly grade: warm golden highlights, violet shadows, soft glow
-            var bloom = prof.Add<Bloom>(true); bloom.intensity.Override(.18f); bloom.scatter.Override(.6f); bloom.threshold.Override(1.6f);
+            var bloom = prof.Add<Bloom>(true); bloom.intensity.Override(.06f); bloom.scatter.Override(.45f); bloom.threshold.Override(3f);
             var tm = prof.Add<Tonemapping>(true); tm.mode.Override(TonemappingMode.ACES);
             var ca = prof.Add<ColorAdjustments>(true); ca.saturation.Override(14f); ca.contrast.Override(6f); ca.postExposure.Override(-.4f);
             var st = prof.Add<SplitToning>(true); st.shadows.Override(new Color(.46f, .32f, .72f)); st.highlights.Override(new Color(1f, .8f, .5f)); st.balance.Override(-15f);

@@ -17,7 +17,7 @@ namespace Starfall.Ship
         {
             Burst(muzzle, new Color(1f, .7f, .3f) * 9f, .4f, 3.5f, .22f);
             Burst(muzzle + vel.normalized * 2f, new Color(.6f, .45f, .4f) * 1.2f, 1f, 5f, .9f);
-            if (!ballMat) ballMat = Mats.Glow(new Color(1f, .55f, .2f) * 12f);
+            if (!ballMat) ballMat = Mats.Glow(new Color(1f, .55f, .2f) * 3f);
             var go = Make("Bala", ballMat, muzzle, .35f);
             var b = go.AddComponent<FxBall>(); b.Vel = vel; live.Add(b);
         }
@@ -37,7 +37,7 @@ namespace Starfall.Ship
 
         static void Spark(Vector3 at, Vector3 vel)
         {
-            var go = Make("Faísca", Mats.Glow(new Color(1f, .7f, .3f) * 8f), at, .12f);
+            var go = Make("Faísca", Mats.Glow(new Color(1f, .7f, .3f) * 2f), at, .12f);
             var b = go.AddComponent<FxBall>(); b.Vel = vel; b.Life = .8f; b.OwnsMaterial = true;
         }
 

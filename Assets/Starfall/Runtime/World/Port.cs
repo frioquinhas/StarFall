@@ -96,9 +96,9 @@ namespace Starfall.World
             var roofRust = Mats.Lit(new Color(.64f, .3f, .2f), .3f);
             var brass = Mats.Lit(new Color(.79f, .54f, .23f), .7f, 1);
             var wood = Mats.Lit(new Color(.3f, .19f, .11f), .2f, 0, TextureGen.Wood());
-            var windows = Mats.Lit(new Color(.2f, .1f, 0)); Mats.SetEmissive(windows, new Color(1f, .62f, .28f) * 5f);
-            var lantern = Mats.Glow(new Color(1f, .78f, .42f) * 7f);
-            var beacon = Mats.Glow(new Color(.45f, 1f, .85f) * 12f);
+            var windows = Mats.Lit(new Color(.2f, .1f, 0)); Mats.SetEmissive(windows, new Color(1f, .62f, .28f) * .9f);
+            var lantern = Mats.Glow(new Color(1f, .78f, .42f) * 1.3f);
+            var beacon = Mats.Glow(new Color(.45f, 1f, .85f) * 2.5f);
 
             // the hanging rock: flat top, long jagged underside
             float R = L.RockRadius; var n = new Noise(new Rng((uint)L.Name.GetHashCode() + 5u));

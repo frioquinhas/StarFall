@@ -181,11 +181,11 @@ namespace Starfall.Ship
             var iron = Mats.Lit(new Color(.2f, .21f, .24f), .55f, .9f);
             var stripeCol = Colors.Hex(paint.stripe);
             var stripeMat = Mats.Lit(stripeCol, .35f, .1f);
-            var windows = Mats.Lit(new Color(.2f, .1f, 0)); Mats.SetEmissive(windows, new Color(1f, .62f, .25f) * 6f);
+            var windows = Mats.Lit(new Color(.2f, .1f, 0)); Mats.SetEmissive(windows, new Color(1f, .62f, .25f) * .9f);
             Color? sailStripe = paint.hasStripe ? stripeCol : null;
             sm.SailMat = Mats.Lit(Color.white, .15f, 0, TextureGen.Sail(Colors.Hex(paint.sail), sailStripe));
             sm.SailMat.SetFloat("_DoubleSidedEnable", 1); Mats.SetEmissive(sm.SailMat, new Color(1f, .7f, .35f) * (faction == Faction.Irmandade ? .04f : .12f), sm.SailMat.GetTexture("_BaseColorMap"));
-            var lantern = Mats.Glow(new Color(1f, .82f, .48f) * 8f);
+            var lantern = Mats.Glow(new Color(1f, .82f, .48f) * 1.3f);
             var caulk = Mats.Lit(new Color(.07f, .045f, .03f), .1f);
 
             bool blenderHull = AttachHull(sm, model, new Dictionary<string, Material>
@@ -346,7 +346,7 @@ namespace Starfall.Ship
                 for (int i = 0; i <= 12; i++) { float t = i / 12f; var a = new Vector2(-4.5f, 0); var c = new Vector2(-1, -2.8f); var b = new Vector2(4f, -1f); keelOutline.Add((1 - t) * (1 - t) * a + 2 * (1 - t) * t * c + t * t * b); }
                 keelOutline.Add(new Vector2(4.6f, 0));
                 sm.KeelMat = Mats.LitTransparent(new Color(.05f, .25f, .25f, .85f), null, .9f);
-                Mats.SetEmissive(sm.KeelMat, new Color(.37f, .88f, .78f) * 3f);
+                Mats.SetEmissive(sm.KeelMat, new Color(.37f, .88f, .78f) * .9f);
                 Add(MeshGen.Extrude(keelOutline, .14f), sm.KeelMat, new Vector3(0, blenderHull ? -1.75f : -1.4f, .2f), Quaternion.Euler(0, 90, 0));
                 // the big stern engine: brass-ringed drum with a flared nozzle, plus two small vents
                 if (!blenderHull)
@@ -360,8 +360,8 @@ namespace Starfall.Ship
                 flameDefs.Add((new Vector3(-1.15f, .35f, 7.8f), .55f));
                 flameDefs.Add((new Vector3(1.15f, .35f, 7.8f), .55f));
                 // nav lights
-                Add(MeshGen.Sphere(.12f, 6, 5), Mats.Glow(new Color(1, .19f, .12f) * 10), new Vector3(-2.05f, .4f, -1), Quaternion.identity);
-                Add(MeshGen.Sphere(.12f, 6, 5), Mats.Glow(new Color(.12f, 1, .38f) * 10), new Vector3(2.05f, .4f, -1), Quaternion.identity);
+                Add(MeshGen.Sphere(.12f, 6, 5), Mats.Glow(new Color(1, .19f, .12f) * 2), new Vector3(-2.05f, .4f, -1), Quaternion.identity);
+                Add(MeshGen.Sphere(.12f, 6, 5), Mats.Glow(new Color(.12f, 1, .38f) * 2), new Vector3(2.05f, .4f, -1), Quaternion.identity);
             }
 
             // one renderer per material
@@ -375,8 +375,8 @@ namespace Starfall.Ship
                 go.AddComponent<MeshRenderer>().sharedMaterial = kv.Key;
             }
             // engine flames: warm gold outer cone with a white-hot core; the pivots stretch with thrust
-            sm.FlameMat = Mats.Glow(new Color(1f, .55f, .18f) * 7f);
-            var coreMat = Mats.Glow(new Color(1f, .9f, .6f) * 14f);
+            sm.FlameMat = Mats.Glow(new Color(1f, .55f, .18f) * 1.8f);
+            var coreMat = Mats.Glow(new Color(1f, .9f, .6f) * 3f);
             var cone = MeshGen.Cylinder(0, .5f, 3, 14, false);
             foreach (var (pos, r) in flameDefs)
             {
