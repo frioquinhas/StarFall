@@ -1,0 +1,192 @@
+// Unattended test harness for the editor, so the game can be checked while nobody is at the PC.
+//  - Every 30 s (outside Play mode) it refreshes the AssetDatabase, so copied scripts compile even when Unity
+//    is in the background, and writes AutoTest/status.txt (compile ok/failed, time).
+//  - If AutoTest/request.txt holds a new id, it enters Play mode, starts a solo game, waits for the pirate to be
+//    aboard, takes the listed screenshots with the game camera and writes them to AutoTest/out/<id>/, with a log
+//    of errors and frame times, then leaves Play mode.
+// request.txt format (one per line):  id <text> | seed <seed> | wait <seconds> | shot <name> <target> <yaw> <pitch> <distance>
+// targets: pirate, ship, port, star, planet, wide.  Lines starting with # are ignored.
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using Starfall.Net;
+using Starfall.UI;
+using Starfall.World;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Starfall.EditorTools
+{
+    [InitializeOnLoad]
+    static class AutoTest
+    {
+        static readonly string Root = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "AutoTest"));
+        static double nextRefresh, phaseStart, lastFrame;
+        static readonly StringBuilder log = new();
+        static readonly List<float> frameMs = new();
+
+        struct Shot { public string Name, Target; public float Yaw, Pitch, Dist; }
+
+        static AutoTest()
+        {
+            Directory.CreateDirectory(Root);
+            EditorApplication.update += Tick;
+            Application.logMessageReceived += (msg, stack, type) =>
+            {
+                if (SessionState.GetString("sf_at_id", "") == "") return;
+                if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert || (type == LogType.Warning && msg.Contains("[Starfall]")) || msg.StartsWith("[Starfall]"))
+                    lock (log) log.AppendLine($"[{type}] {msg}\n{(type == LogType.Exception ? stack : "")}");
+            };
+        }
+
+        static void Status(string extra = "")
+        {
+            try
+            {
+                File.WriteAllText(Path.Combine(Root, "status.txt"),
+                    $"time {System.DateTime.Now:yyyy-MM-dd HH:mm:ss}\ncompileFailed {EditorUtility.scriptCompilationFailed}\nplaying {EditorApplication.isPlaying}\n{extra}");
+            }
+            catch { }
+        }
+
+        static void Tick()
+        {
+            double now = EditorApplication.timeSinceStartup;
+            string active = SessionState.GetString("sf_at_id", "");
+            if (!EditorApplication.isPlaying && !EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                if (active != "") { Finish(active, "saiu do Play"); return; }
+                if (EditorApplication.isCompiling || EditorApplication.isUpdating || now < nextRefresh) return;
+                nextRefresh = now + 30;
+                AssetDatabase.Refresh();
+                if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+                Status();
+                var req = Path.Combine(Root, "request.txt");
+                if (!File.Exists(req) || EditorUtility.scriptCompilationFailed) return;
+                var lines = File.ReadAllLines(req);
+                string id = Arg(lines, "id");
+                if (string.IsNullOrEmpty(id) || id == EditorPrefs.GetString("sf_at_done", "")) return;
+                SessionState.SetString("sf_at_id", id);
+                SessionState.SetInt("sf_at_phase", 0);
+                SessionState.SetInt("sf_at_shot", 0);
+                lock (log) log.Clear();
+                Status("starting " + id);
+                EditorApplication.EnterPlaymode();
+                return;
+            }
+            if (active == "" || !EditorApplication.isPlaying) return;
+            RunInPlay(active, now);
+        }
+
+        static string Arg(string[] lines, string key)
+        {
+            foreach (var l in lines) { var t = l.Trim(); if (t.StartsWith(key + " ")) return t.Substring(key.Length + 1).Trim(); }
+            return null;
+        }
+
+        static List<Shot> Shots(string[] lines)
+        {
+            var list = new List<Shot>();
+            foreach (var l in lines)
+            {
+                var p = l.Trim().Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+                if (p.Length < 6 || p[0] != "shot") continue;
+                list.Add(new Shot { Name = p[1], Target = p[2], Yaw = F(p[3]), Pitch = F(p[4]), Dist = F(p[5]) });
+            }
+            return list;
+        }
+        static float F(string s) => float.Parse(s, System.Globalization.CultureInfo.InvariantCulture);
+
+        static void RunInPlay(string id, double now)
+        {
+            int phase = SessionState.GetInt("sf_at_phase", 0);
+            var lines = File.Exists(Path.Combine(Root, "request.txt")) ? File.ReadAllLines(Path.Combine(Root, "request.txt")) : new string[0];
+            if (lastFrame > 0) { frameMs.Add((float)((now - lastFrame) * 1000)); if (frameMs.Count > 2000) frameMs.RemoveAt(0); }
+            lastFrame = now;
+            var game = StarfallGame.Instance;
+            switch (phase)
+            {
+                case 0: // start a solo game
+                    if (game == null) return;
+                    if (phaseStart == 0) phaseStart = now;
+                    game.PlaySolo("Teste", Arg(lines, "seed") ?? Config.DefaultSeed);
+                    SessionState.SetInt("sf_at_phase", 1); phaseStart = now; return;
+                case 1: // wait until aboard
+                    var me = PirateNet.Local;
+                    bool ready = me != null && me.Started && Universe.Instance != null && Universe.Instance.Ready;
+                    float wait = float.TryParse(Arg(lines, "wait") ?? "8", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var w) ? w : 8;
+                    if (!ready) { if (now - phaseStart > 120) Finish(id, "timeout: o pirata nunca ficou a bordo"); return; }
+                    if (now - phaseStart < wait) return;
+                    SessionState.SetInt("sf_at_phase", 2); phaseStart = now; return;
+                case 2: // shots, one per few frames
+                    var shots = Shots(lines);
+                    int i = SessionState.GetInt("sf_at_shot", 0);
+                    if (i >= shots.Count) { Finish(id, "ok"); return; }
+                    if (now - phaseStart < .6) return;
+                    try { Capture(id, shots[i]); } catch (System.Exception e) { lock (log) log.AppendLine("[Capture] " + shots[i].Name + ": " + e); }
+                    SessionState.SetInt("sf_at_shot", i + 1); phaseStart = now; return;
+            }
+        }
+
+        static void Capture(string id, Shot s)
+        {
+            var cam = Camera.main; if (cam == null) throw new System.Exception("sem câmara");
+            var rig = cam.GetComponent<CameraRig>();
+            var me = PirateNet.Local; var U = Universe.Instance;
+            Vector3 pivot; Quaternion frame = Quaternion.identity; float dist = s.Dist;
+            switch (s.Target)
+            {
+                case "ship":
+                    var sh = me != null && me.Ship != null ? me.Ship : null;
+                    if (sh == null) foreach (var x in ShipNet.All) { sh = x; break; }
+                    pivot = sh ? sh.transform.position : Vector3.zero; frame = sh ? sh.transform.rotation : Quaternion.identity; break;
+                case "port": pivot = U.Port != null ? U.Port.Center + Vector3.up * 120 : Vector3.zero; break;
+                case "star": pivot = U.Star != null ? U.Star.Center : Vector3.zero; break;
+                case "planet":
+                    var b = U.Nearest(me ? me.transform.position : Vector3.zero, out _); pivot = b != null ? b.Center : Vector3.zero; break;
+                case "wide": pivot = me ? me.transform.position : Vector3.zero; break;
+                default: pivot = me ? me.transform.position + me.transform.up * 1.6f : Vector3.zero; frame = me && me.Ship ? me.Ship.transform.rotation : Quaternion.identity; break;
+            }
+            var rot = frame * Quaternion.Euler(s.Pitch, s.Yaw, 0);
+            var pos = pivot - rot * Vector3.forward * dist;
+            if (rig) rig.enabled = false;
+            var oldPos = cam.transform.position; var oldRot = cam.transform.rotation;
+            cam.transform.SetPositionAndRotation(pos, rot);
+            var rt = RenderTexture.GetTemporary(1600, 900, 24, RenderTextureFormat.ARGB32);
+            bool done = false;
+            var req = new RenderPipeline.StandardRequest { destination = rt };
+            if (RenderPipeline.SupportsRenderRequest(cam, req)) { RenderPipeline.SubmitRenderRequest(cam, req); done = true; }
+            if (!done) { var old = cam.targetTexture; cam.targetTexture = rt; cam.Render(); cam.targetTexture = old; }
+            var prev = RenderTexture.active; RenderTexture.active = rt;
+            var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0); tex.Apply();
+            RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+            var dir = Path.Combine(Root, "out", id); Directory.CreateDirectory(dir);
+            File.WriteAllBytes(Path.Combine(dir, s.Name + ".jpg"), tex.EncodeToJPG(88));
+            Object.DestroyImmediate(tex);
+            cam.transform.SetPositionAndRotation(oldPos, oldRot);
+            if (rig) rig.enabled = true;
+            lock (log) log.AppendLine($"[shot] {s.Name} target={s.Target} pos={pos}");
+        }
+
+        static void Finish(string id, string result)
+        {
+            try
+            {
+                var dir = Path.Combine(Root, "out", id); Directory.CreateDirectory(dir);
+                frameMs.Sort();
+                string fps = frameMs.Count > 10 ? $"frame ms: median {frameMs[frameMs.Count / 2]:0.0}, p95 {frameMs[(int)(frameMs.Count * .95f)]:0.0}" : "frame ms: n/a";
+                var me = PirateNet.Local;
+                string state = me != null ? $"pirate mode {me.Mode}, pos {me.transform.position}, ship {(me.Ship ? me.Ship.DisplayName : "-")}, health {me.Health:0}" : "no pirate";
+                lock (log) File.WriteAllText(Path.Combine(dir, "log.txt"), $"result {result}\n{fps}\n{state}\nships {ShipNet.All.Count}\n\n{log}");
+            }
+            catch (System.Exception e) { Debug.LogException(e); }
+            EditorPrefs.SetString("sf_at_done", id);
+            SessionState.SetString("sf_at_id", "");
+            frameMs.Clear(); lastFrame = 0; phaseStart = 0;
+            Status("finished " + id + " " + result);
+            if (EditorApplication.isPlaying) EditorApplication.ExitPlaymode();
+        }
+    }
+}
