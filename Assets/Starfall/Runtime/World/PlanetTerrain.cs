@@ -54,7 +54,14 @@ namespace Starfall.World
         public static bool IsSea(Body b, Vector3 dir) => Has(b) && Height(b, dir) <= b.Radius + .01f;
 
         /// <summary>Ground distance under a world position (from the planet centre).</summary>
-        public static float GroundUnder(Body b, Vector3 world) => Height(b, b.T.InverseTransformDirection((world - b.Center).normalized));
+        /// <summary>Ground under a world position as drawn: on the client the terrain LOD mesh (a coarse chunk can sit tens of
+        /// metres above a valley floor until it refines, and walkers/ships/cameras must follow what is on screen);
+        /// the sampled height where no mesh is shown (servers, far away).</summary>
+        public static float GroundUnder(Body b, Vector3 world)
+        {
+            var dir = b.T.InverseTransformDirection((world - b.Center).normalized);
+            return PlanetLod.RenderedHeight(b, dir, out float h) ? h : Height(b, dir);
+        }
 
         // d is in the textured (tilted) surface frame, matching TextureGen.PlanetSync
         static float Sample(Gen g, Vector3 d)
@@ -289,6 +296,40 @@ namespace Starfall.World
             var U = Universe.Instance; if (!U) return true;
             var n = U.Nearest(camPos, out _);
             return n == body;
+        }
+
+        /// <summary>Distance from the centre to the triangle of the chunk actually drawn along a planet-local direction.</summary>
+        public static bool RenderedHeight(Body b, Vector3 dir, out float h)
+        {
+            h = 0;
+            PlanetLod l = null; foreach (var x in all) if (x && x.body == b) { l = x; break; }
+            if (l == null || !l.holder || !l.holder.gameObject.activeInHierarchy) return false;
+            // cube face and face coordinates of the direction (inverse of Dir)
+            int f = 0; float best = -2;
+            for (int i = 0; i < 6; i++) { float dd = Vector3.Dot(dir, faceN[i]); if (dd > best) { best = dd; f = i; } }
+            var root = l.roots[f]; if (root == null || best <= 0) return false;
+            var p = dir / best; float u = Vector3.Dot(p, faceA[f]), v = Vector3.Dot(p, faceB[f]);
+            // deepest node on the path that is showing
+            Node shown = null, n = root;
+            while (n != null)
+            {
+                if (n.Go && n.Go.activeSelf) shown = n;
+                if (n.Kids == null) break;
+                n = n.Kids[(u >= n.C.x ? 1 : 0) + (v >= n.C.y ? 2 : 0)];
+            }
+            if (shown == null) return false;
+            // the same grid and triangle split as BuildData: quads (a, cc, bb) and (bb, cc, dd), diagonal bb-cc
+            float step = 2f * shown.S / Res;
+            float gx = Mathf.Clamp((u - (shown.C.x - shown.S)) / step, 0, Res - 1e-4f), gy = Mathf.Clamp((v - (shown.C.y - shown.S)) / step, 0, Res - 1e-4f);
+            int ix = (int)gx, iy = (int)gy; float tx = gx - ix, ty = gy - iy;
+            float u0 = shown.C.x - shown.S + ix * step, v0 = shown.C.y - shown.S + iy * step;
+            Vector3 P(float uu, float vv) { var d = Dir(f, uu, vv); return d * PlanetTerrain.Height(b, d); }
+            var pb = P(u0 + step, v0); var pc = P(u0, v0 + step);
+            var pa = tx + ty < 1 ? P(u0, v0) : P(u0 + step, v0 + step);
+            var nrm = Vector3.Cross(pb - pa, pc - pa);
+            float den = Vector3.Dot(nrm, dir); if (Mathf.Abs(den) < 1e-6f) return false;
+            h = Vector3.Dot(nrm, pa) / den;
+            return h > 0;
         }
 
         static bool Covered(Node n) { if (n.Kids == null) return false; foreach (var k in n.Kids) if (!k.Ready && !Covered(k)) return false; return true; }

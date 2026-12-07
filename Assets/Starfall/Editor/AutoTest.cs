@@ -215,6 +215,13 @@ namespace Starfall.EditorTools
                 case "star": pivot = U.Star != null ? U.Star.Center : Vector3.zero; break;
                 case "planet":
                     var b = U.Nearest(me ? me.transform.position : Vector3.zero, out _); pivot = b != null ? b.Center : Vector3.zero; break;
+                case "planetday":   // the nearest planet seen from its day side (sun behind the camera at yaw/pitch 0)
+                {
+                    var b2 = U.Nearest(me ? me.transform.position : Vector3.zero, out _);
+                    pivot = b2 != null ? b2.Center : Vector3.zero;
+                    if (b2 != null) { var sw = b2.T.TransformDirection(U.SunwardLocal(b2)); frame = Quaternion.LookRotation(-sw, Mathf.Abs(sw.y) > .95f ? Vector3.forward : Vector3.up); }
+                    break;
+                }
                 case "wide":
                     pivot = me ? me.transform.position : Vector3.zero;
                     if (me && !me.Ship && U.Nearest(me.transform.position, out float wsurf) is Body wb && !wb.IsStar && wsurf < wb.Radius * .5f)
