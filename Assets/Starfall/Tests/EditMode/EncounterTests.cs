@@ -2,6 +2,7 @@
 using System;
 using NUnit.Framework;
 using Starfall.Core;
+using Starfall.Gen;
 using Starfall.Gameplay;
 using Starfall.Gameplay.Encounters;
 using Starfall.Gameplay.Quests;
