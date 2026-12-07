@@ -406,6 +406,7 @@ namespace Starfall.Net
         {
             if (!IsOwner || !started || amount <= 0) return;
             health -= amount; lastHurt = Time.time;
+            Debug.Log($"[Starfall] dano {amount:0.0} ({cause}) vida {health:0}");
             if (health > 0) return;
             Hud.Toast((string.IsNullOrEmpty(cause) ? "Morreste." : cause + ". Morreste.") + " Voltas a acordar a bordo do teu navio.");
             if (mode == PirateMode.Helm && ship) ship.LeaveHelmRpc();
