@@ -93,7 +93,7 @@ namespace Starfall.Explore
                         if (side > 0)
                         {
                             var g = Pivot(sh, new Vector3(0, -hgt * .31f, 0)); g.localRotation = Quaternion.Euler(70, 0, 0);
-                            P(g, ExploreArt.Box(), gunMat, new Vector3(0, 0, hgt * .1f), Quaternion.identity, new Vector3(hgt * .035f, hgt * .05f, hgt * .26f));
+                            P(g, ExploreArt.Box(), gunMat, new Vector3(0, 0, hgt * .1f), new Vector3(hgt * .035f, hgt * .05f, hgt * .26f));
                             P(g, sph, glow, new Vector3(0, hgt * .03f, hgt * .05f), Vector3.one * hgt * .03f);
                         }
                     }
