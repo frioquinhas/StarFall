@@ -75,9 +75,12 @@ namespace Starfall.UI
                     go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
                     var rs = go.GetComponentsInChildren<Renderer>();
                     var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
-                    var eye = new Vector3(b.center.x, b.min.y + b.size.y * .74f, b.min.z + b.size.z * .18f);   // high and back: the console sits in the lower part of the view
+                    // AutoTest cockpitdiag: the pilot of this model looks along its -Z (seat towards +Z, console towards -Z),
+                    // so turn it 180° on the camera and put the eye just above the seat, ~65% up
+                    var eye = new Vector3(b.center.x, b.min.y + b.size.y * .66f, b.max.z - b.size.z * .34f);
+                    var turn = Quaternion.Euler(0, 180, 0);
                     go.transform.SetParent(transform, false);
-                    go.transform.localPosition = -eye; go.transform.localRotation = Quaternion.identity;
+                    go.transform.localRotation = turn; go.transform.localPosition = -(turn * eye);
                     foreach (var r in rs) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     go.name = "Cockpit (1ª pessoa)";
                     cockpitGo = go;
