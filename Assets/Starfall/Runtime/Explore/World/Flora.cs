@@ -425,7 +425,7 @@ namespace Starfall.Explore
                         float yaw = rng.Range(0, 360), tx = k.Tilt ? rng.Range(-12, 12) : rng.Range(-3, 3);
                         if (dist > k.Range) continue;
                         var d = PoiGen.FaceDir(cell.Face, su, tv); var g = SurfaceQuery.Ground(b, d);
-                        if (sea && g.sqrMagnitude <= (R + .7f) * (R + .7f)) continue;   // sea and the wet shore ramp: no trees or grass in the water
+                        if (sea && g.sqrMagnitude <= (R + .52f) * (R + .52f)) continue;   // sea and the wet shore ramp (dry land starts .5 m up; flat coastal plains sit just above it)
                         bool blocked = false; foreach (var (c, rr) in poiCentres) if ((c - g).sqrMagnitude < rr * rr) { blocked = true; break; }
                         if (blocked) continue;
                         var rot = Quaternion.LookRotation(Vector3.ProjectOnPlane(north, d).normalized, d) * Quaternion.Euler(tx, yaw, 0);

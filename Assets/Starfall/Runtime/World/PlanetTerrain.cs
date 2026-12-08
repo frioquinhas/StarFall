@@ -145,7 +145,7 @@ namespace Starfall.World
                     switch (g.Type)
                     {
                         case PlanetType.Verdejante: case PlanetType.Oceanico:
-                            sandW = beach; grassW = Mathf.Clamp01(.85f + v * 1.5f) * (1 - beach); break;
+                            sandW = beach; grassW = Mathf.Clamp01(.6f + v * 3f) * (1 - beach); break;   // patchy: the painted ground shows between meadows
                         case PlanetType.Desertico: sandW = .9f; break;
                         case PlanetType.Rochoso: rockW = Mathf.Max(rockW, Mathf.Clamp01(.55f + v * 2)); break;
                         case PlanetType.Vulcanico: rockW = Mathf.Max(rockW, .75f); break;
@@ -302,6 +302,7 @@ namespace Starfall.World
                     {
                         layerTex[i] = Resources.Load<Texture2D>("StarfallArt/Ground/Meshy_" + layerNames[i]);
                         layerNrm[i] = Resources.Load<Texture2D>("Starfall/Ground/Meshy_" + layerNames[i] + "_N");
+                        if (layerTex[i] != null) layerTex[i].anisoLevel = 8;   // grazing views of a 5 m tile shimmered into stripes
                     }
                 }
                 if (layerTex[0] == null || layerTex[1] == null || layerTex[2] == null) { Debug.LogWarning("[Starfall] camadas do terreno: faltam as texturas Meshy"); return null; }

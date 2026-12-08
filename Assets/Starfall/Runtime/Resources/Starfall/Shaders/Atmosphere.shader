@@ -118,8 +118,8 @@ Shader "Starfall/Atmosphere"
             float3 pc = o + d * t0; float rc = length(pc);
             float hc = saturate(rc - rp), muc = dot(pc / rc, sun);
             float3 tsunC = exp(-beta * (0.45 * exp(-hc * 5.0) / (max(muc, 0.0) + 0.08)));
-            float3 horizon = 1.5 * 2.2 * _Intensity * tsunC * (1.0 - exp(-beta)) * saturate(muc * 8.0 + 0.3);
-            float fog = (1.0 - exp(-(t1 - t0) * Hs / 7000.0)) * 0.6 * (1.0 - outside);
+            float3 horizon = 1.1 * 2.2 * _Intensity * tsunC * (1.0 - exp(-beta)) * saturate(muc * 8.0 + 0.3);
+            float fog = (1.0 - exp(-(t1 - t0) * Hs / 9000.0)) * 0.45 * (1.0 - outside);
             col = col * (1.0 - fog) + horizon * fog; alpha *= 1.0 - fog;
         }
         if (sky)
