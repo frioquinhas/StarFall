@@ -113,6 +113,14 @@ Shader "Starfall/Atmosphere"
             float k = lerp(0.45, 0.16, outside);
             col *= k; alpha = lerp(1.0, alpha, lerp(0.45, 0.2, outside));
             col = min(col, float3(0.35, 0.45, 0.6) * (1.0 + 2.0 * (1.0 - outside)));   // grazing paths must not turn the disc white
+            // aerial perspective near the ground: distant hills, forest and sea fade into the colour of the horizon sky,
+            // which is golden when the sun is low (sunlight reaching the camera after a long slant path loses its blue)
+            float3 pc = o + d * t0; float rc = length(pc);
+            float hc = saturate(rc - rp), muc = dot(pc / rc, sun);
+            float3 tsunC = exp(-beta * (0.45 * exp(-hc * 5.0) / (max(muc, 0.0) + 0.08)));
+            float3 horizon = 1.5 * 2.2 * _Intensity * tsunC * (1.0 - exp(-beta)) * saturate(muc * 8.0 + 0.3);
+            float fog = (1.0 - exp(-(t1 - t0) * Hs / 7000.0)) * 0.6 * (1.0 - outside);
+            col = col * (1.0 - fog) + horizon * fog; alpha *= 1.0 - fog;
         }
         if (sky)
         {
