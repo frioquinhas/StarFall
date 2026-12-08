@@ -318,7 +318,7 @@ namespace Starfall.World
             {
                 if (!mr) continue;
                 float shell = radius * .045f, alt = Vector3.Distance(cp, planet.position) - radius * 1.045f;
-                float a = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(shell * .3f, shell * 4f, alt));
+                float a = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(shell * .3f, shell * 9f, alt)) * Mathf.Lerp(.55f, .9f, Mathf.InverseLerp(shell * 9f, shell * 40f, alt));
                 mr.enabled = a > .02f;
                 if (mr.enabled) mat.SetColor("_BaseColor", new Color(1, 1, 1, a));
             }

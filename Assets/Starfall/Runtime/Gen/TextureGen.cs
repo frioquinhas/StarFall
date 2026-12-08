@@ -86,8 +86,10 @@ namespace Starfall.Gen
                     if (px.Clouds != null)
                     {
                         float v = cn.Fbm(dx * 3 + cn.Sample(dx, sl * 4, dz) * 1.2f, sl * 6, dz * 3, 6) + .5f;
-                        float a = Mathf.Clamp01((v - (1 - T.Clouds)) * 3);
-                        px.Clouds[o] = C(255, 255, 255, a * 240);
+                        // patchy, crisp-edged cumulus (from orbit the old soft x3 ramp read as one cream sheet) in a
+                        // slightly grey white that the HDR sun can't clip
+                        float a = Mathf.Clamp01((v - (1 - T.Clouds * .8f)) * 7);
+                        px.Clouds[o] = C(215, 218, 225, a * 225);
                     }
                 }
             });
