@@ -330,7 +330,7 @@ namespace Starfall.World
             {
                 if (!rmat) continue;
                 float alt = Vector3.Distance(cp, planet.position) - radius;
-                rmat.SetColor("_BaseColor", new Color(1, 1, 1, Mathf.Lerp(.2f, 1f, Mathf.InverseLerp(radius * .02f, radius * .25f, alt))));
+                rmat.SetColor("_BaseColor", new Color(1, 1, 1, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(radius * .03f, radius * .3f, alt))));
             }
             foreach (var (t, size) in billboards) { t.rotation = Quaternion.LookRotation(t.position - cp); t.localScale = Vector3.one * size; }
             var rp = new RenderParams(rockMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true, worldBounds = new Bounds(sc, Vector3.one * 1e8f) };
