@@ -93,8 +93,9 @@ namespace Starfall.World
             float mesaN = g.N2.Fbm(d.x * k1 * .12f + 7.1f, d.y * k1 * .12f, d.z * k1 * .12f, 3);
             float mesa = Mathf.Clamp01((mesaN - .18f) / .04f); mesa = mesa * mesa * (3 - 2 * mesa);
             hills += mesa * inland * g.Relief * .3f;
-            float spN = 1 - Mathf.Abs(g.N.Fbm(d.x * k1 * 1.1f + 3.3f, d.y * k1 * 1.1f, d.z * k1 * 1.1f, 3));
-            hills += Mathf.Pow(Mathf.Max(0, spN - .86f) / .14f, 2.5f) * inland * g.Relief * .5f;
+            // spires sit on the rare high peaks of a fine noise (point-like maxima, not ridge lines)
+            float spN = g.N.Fbm(d.x * k1 * 1.1f + 3.3f, d.y * k1 * 1.1f, d.z * k1 * 1.1f, 2);
+            hills += Mathf.Pow(Mathf.Max(0, spN - .3f) / .4f, 3f) * inland * g.Relief * .5f;
             float detail = g.D.Fbm(d.x * k1, d.y * k1, d.z * k1, 4) * 14f + g.D.Fbm(d.x * k2, d.y * k2, d.z * k2, 3) * 2.2f;
             return g.R + Mathf.Lerp(-1f, .5f, bank) + hills + detail * shore;
         }
