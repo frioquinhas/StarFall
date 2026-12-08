@@ -40,6 +40,10 @@ namespace Starfall.Gameplay.Speech
         public static string Prompt { get; private set; }
 
         readonly List<(Transform t, string id, int seed)> npcs = new();
+        // the bazaar stall (concept frame g3): a Meshy trading counter with a holographic globe, on the plaza by the
+        // traders; F at the counter sells your loot
+        Transform bazaar, counter, globe; Starfall.World.Universe bazaarFor;
+        public static readonly Vector3 BazaarOffset = new(76, 0, 20);   // same east/north offsets as AiTraffic's quay props
         Transform scannedRoot; float nextScan, nextTalk;
         CustomMessagingManager registeredOn;
         int talkCount;
@@ -64,6 +68,7 @@ namespace Starfall.Gameplay.Speech
                 if (nm.IsClient) nm.CustomMessagingManager.RegisterNamedMessageHandler(Answer, (s, r) => { r.ReadValueSafe(out string v); Show(v); });
             }
             if (Time.unscaledTime > nextScan) Scan();
+            UpdateBazaar();
             var me = PirateNet.Local;
             if (me == null || me.Mode != PirateMode.Free || me.OnBoard || npcs.Count == 0) return;
             if (!string.IsNullOrEmpty(me.Prompt())) return;   // the helm, a cannon or a hull to board come first
@@ -72,6 +77,12 @@ namespace Starfall.Gameplay.Speech
             {
                 if (!npcs[i].t || !npcs[i].t.gameObject.activeInHierarchy) continue;
                 float d = Vector3.Distance(p, npcs[i].t.position); if (d < bestD) { bestD = d; best = i; }
+            }
+            if (counter && counter.gameObject.activeInHierarchy && Vector3.Distance(p, counter.position) < 4f && Starfall.Explore.ExplorerNet.Local)
+            {
+                Prompt = "F — vender o saque no balcão";
+                if (GameInput.Interact) Starfall.Explore.ExplorerNet.Local.SellAtPort();
+                return;
             }
             if (best < 0) return;
             var role = Roles[npcs[best].id];
@@ -88,6 +99,34 @@ namespace Starfall.Gameplay.Speech
                 using var w = new FastBufferWriter(256, Allocator.Temp, 1024);
                 w.WriteValueSafe(req);
                 nm.CustomMessagingManager.SendNamedMessage(Ask, NetworkManager.ServerClientId, w);
+            }
+        }
+
+        void UpdateBazaar()
+        {
+            var U = Starfall.World.Universe.Instance;
+            bool ok = U != null && U.Ready && U.Port != null;
+            if (!ok || bazaarFor != U) { if (bazaar) Destroy(bazaar.gameObject); bazaar = counter = globe = null; bazaarFor = null; }
+            if (!ok) return;
+            if (bazaarFor == null)
+            {
+                bazaarFor = U;
+                bazaar = new GameObject("Bazar").transform;
+                var c = Starfall.Art.AiArt.Prop("MESHY_Balcao", bazaar, true); if (c) counter = c.transform;
+                var g = Starfall.Art.AiArt.Prop("MESHY_GloboHolo", bazaar, false); if (g) globe = g.transform;
+            }
+            // follow the port (floating origin moves it), facing the spire like the quay props
+            var up = Vector3.up;
+            var east = Vector3.Cross(up, Vector3.right).normalized; var north = Vector3.Cross(east, up);
+            var off = east * BazaarOffset.x + north * BazaarOffset.z;
+            var pos = U.Port.Center + off;
+            if (U.Port.Ground(pos + up * 30, out float top, 200f)) pos.y = top;
+            var face = Quaternion.LookRotation(-off.normalized, up);
+            bazaar.SetPositionAndRotation(pos, face);
+            if (globe)
+            {
+                globe.localPosition = new Vector3(0, .2f + Mathf.Sin(Time.time * .7f) * .08f, -3.6f);
+                globe.localRotation = Quaternion.Euler(0, Time.time * 10f, 0);
             }
         }
 

@@ -658,7 +658,7 @@ namespace Starfall.Net
         void UpdateCamera()
         {
             var rig = CameraRig.Instance; if (!rig) return;
-            if (mode == PirateMode.Helm) { rig.CurrentMode = CameraRig.Mode.Ship; rig.Target = ship.transform; rig.ShipLength = 14 * ship.Model.Scale; return; }
+            if (mode == PirateMode.Helm) { rig.CurrentMode = CameraRig.Mode.Ship; rig.Target = ship.transform; rig.ShipLength = 14 * ship.Model.Scale; rig.EyeLocal = ship.Model.HelmLocal + Vector3.up * 1.7f; return; }
             rig.CurrentMode = CameraRig.Mode.OnFoot; rig.Target = transform;
             if (mode == PirateMode.Deck || mode == PirateMode.Cannon) rig.Frame = ship.transform.rotation;
             else if (onPort) rig.Frame = Quaternion.Slerp(rig.Frame, Quaternion.identity, Time.deltaTime * 4);

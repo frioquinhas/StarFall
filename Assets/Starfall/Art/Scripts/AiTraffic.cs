@@ -11,7 +11,7 @@ namespace Starfall.Art
         // model id, length class (m) used for spacing and speed
         static readonly (string id, float len)[] Fleet =
         {
-            ("AI_NaveHangar", 40), ("AI_NaveCaca", 18), ("AI_Inimigo", 22), ("AI_BaleiaCeu", 70), ("AI_GaleaoVermelho", 45), ("AI_Barcaca", 30), ("AI_Skiff", 7),
+            ("AI_NaveHangar", 40), ("AI_NaveCaca", 18), ("AI_Inimigo", 22), ("AI_BaleiaCeu", 70), ("AI_GaleaoVermelho", 45), ("AI_Barcaca", 30), ("AI_Skiff", 7), ("AI_NaveCaca2", 18),
         };
 
         sealed class Flyer { public GameObject Go; public float Radius, Height, Speed, Phase, Wobble, Dir; }
@@ -62,7 +62,8 @@ namespace Starfall.Art
         }
 
         // TRELLIS ships and the Meshy craft whose blue thrusters the references show lit; other Meshy models bake their own look
-        static bool Glows(string id) => !id.StartsWith("MESHY_") || id == "MESHY_Barcaca" || id == "MESHY_Skiff" || id == "MESHY_PranchaJato";
+        static readonly HashSet<string> MeshyGlow = new() { "MESHY_Barcaca", "MESHY_Skiff", "MESHY_PranchaJato", "MESHY_NaveCaca", "MESHY_NaveCaca2", "MESHY_GaleaoVermelho", "MESHY_NaveCapital", "MESHY_Inimigo", "MESHY_NaveHangar" };
+        static bool Glows(string id) => !id.StartsWith("MESHY_") || MeshyGlow.Contains(id);
 
         void Spawn(Universe U)
         {
@@ -75,7 +76,7 @@ namespace Starfall.Art
                 // "MESHY_X|AI_X": the Meshy model when it has been imported, else the older TRELLIS one
                 if (id.Contains("|")) { var two = id.Split('|'); id = ArtLibrary.Model("Props/" + two[0] + "/" + two[0]) != null ? two[0] : two[1]; }
                 var go = AiArt.Prop(id, root, false, ship);
-                if (go != null && ship && Glows(id)) AiArt.AddEngineGlow(go, new Color(.35f, .7f, 1f) * 2.2f);
+                if (go != null && ship && Glows(id)) AiArt.AddEngineGlow(go, new Color(.35f, .7f, 1f) * 4f);
                 if (go != null) pieces.Add(new Piece { Go = go, Off = off, Spin = spin, Bob = bob });
             }
             Add("MESHY_IlhaFlutuante|AI_IlhaFlutuante", new Vector3(1500, 200, -900), 0, 6);
@@ -95,6 +96,13 @@ namespace Starfall.Art
             Add("MESHY_Buggy|AI_Buggy", new Vector3(80, 0, 25), 0, 0);
             // Pedro's own Meshy models: a solar galleon riding at anchor off the rock, a sail skyboard by the buggy
             Add("MESHY_Nave", new Vector3(160, 30, 40), 0, 1.5f, true);
+            Add("MESHY_GaleaoPorto", new Vector3(150, 22, -60), 0, 1.2f, true);   // the old docked galleon of the harbour frame
+            // ships riding at anchor off the harbour (one of each class, so the port reads busy up close)
+            Add("MESHY_GaleaoVermelho|AI_GaleaoVermelho", new Vector3(240, 45, 10), 0, 1.5f, true);
+            Add("MESHY_NaveCaca|AI_NaveCaca", new Vector3(205, 38, 110), 0, 1f, true);
+            Add("MESHY_NaveCaca2", new Vector3(225, 42, 150), 0, 1f, true);
+            Add("MESHY_Inimigo|AI_Inimigo", new Vector3(270, 60, -130), 0, 1.5f, true);
+            Add("MESHY_NaveHangar|AI_NaveHangar", new Vector3(185, 34, -115), 0, 1f, true);
             Add("MESHY_Prancha", new Vector3(84, .6f, 20), 0, .15f, true);
             // sea of clouds: more spired cities drifting at a distance
             Add("MESHY_CidadeNuvens", new Vector3(-1800, 380, -1600), 0, 8);
@@ -112,7 +120,7 @@ namespace Starfall.Art
             Add("MESHY_PranchaJato", new Vector3(82, .5f, 17), 0, .1f, true);
             for (int l = 0; l < 6; l++) Add("MESHY_Lanterna", new Vector3(78 + l * 6, 0, -38 + (l % 2) * 14), 0, 0);   // lamp posts along the quay
             int n = 0;
-            for (int k = 0; k < 14; k++)
+            for (int k = 0; k < 24; k++)
             {
                 var (id, len) = Fleet[k % Fleet.Length];
                 var mid = "MESHY_" + id.Substring(3);   // the Meshy remake when it exists
@@ -120,7 +128,7 @@ namespace Starfall.Art
                 var go = AiArt.Prop(id, root, false, true);
                 if (go == null) continue;
                 go.name = id + " (trÃ¡fego)";
-                if (id != "AI_BaleiaCeu" && Glows(id)) AiArt.AddEngineGlow(go, new Color(.35f, .7f, 1f) * 2.2f);
+                if (id != "AI_BaleiaCeu" && Glows(id)) AiArt.AddEngineGlow(go, new Color(.35f, .7f, 1f) * 4f);
                 flyers.Add(new Flyer
                 {
                     Go = go,

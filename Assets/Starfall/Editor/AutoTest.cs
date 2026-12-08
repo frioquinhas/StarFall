@@ -178,6 +178,8 @@ namespace Starfall.EditorTools
                         me.Teleport(probe, Vector3.forward);
                         lock (log) log.AppendLine("[onport] " + probe);
                     }
+                    // optional "cockpit": first-person view at the helm (use with pilot, shoot with target cam)
+                    if (System.Array.Exists(lines, l => l.Trim() == "cockpit") && CameraRig.Instance) { CameraRig.Instance.Cockpit = true; lock (log) log.AppendLine("[cockpit] on"); }
                     // optional "skyboard": hop on the hover board (pirate must be on a planet or the port); combine with walk
                     if (System.Array.Exists(lines, l => l.Trim() == "skyboard")) { me.TestSkyboard(); lock (log) log.AppendLine("[skyboard] " + me.OnBoard); }
                     // optional "pilot yaw strafe seconds": take the helm of our ship and hold right-arrow (yaw) / A-D (strafe)
@@ -251,6 +253,7 @@ namespace Starfall.EditorTools
                     var g = GameObject.Find(named.Substring(3));
                     pivot = g ? g.transform.position + g.transform.up : Vector3.zero; frame = g ? g.transform.rotation : Quaternion.identity; break;
                 }
+                case "cam": pivot = cam.transform.position + cam.transform.forward * dist; frame = cam.transform.rotation; break;   // keep the game camera's own view (cockpit)
                 case "aiprop": pivot = aiProp ? aiProp.transform.position + aiProp.transform.up * 4 : Vector3.zero; frame = aiProp ? aiProp.transform.rotation : Quaternion.identity; break;
                 case "port": pivot = U.Port != null ? U.Port.Center + Vector3.up * 120 : Vector3.zero; break;
                 case "star": pivot = U.Star != null ? U.Star.Center : Vector3.zero; break;
