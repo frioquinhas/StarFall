@@ -155,6 +155,19 @@ namespace Starfall.EditorTools
                     float wait = float.TryParse(Arg(lines, "wait") ?? "8", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var w) ? w : 8;
                     if (!ready) { if (now - phaseStart > 120) Finish(id, "timeout: o pirata nunca ficou a bordo"); return; }
                     if (now - phaseStart < wait) return;
+                    // on a planet, also wait (up to 45 s more) until the terrain LOD under the pirate is fully refined:
+                    // coarse chunks can sit hundreds of metres off the real ground (mesas), so plants and clouds looked wrong
+                    {
+                        var lb = Universe.Instance.Nearest(me.transform.position, out float lsurf);
+                        if (lb != null && !lb.IsStar && lsurf < 3000 && PlanetTerrain.Has(lb))
+                        {
+                            var ldir = lb.T.InverseTransformDirection((me.transform.position - lb.Center).normalized);
+                            float sampled = PlanetTerrain.Height(lb, ldir);
+                            bool settled = !PlanetLod.RenderedHeight(lb, ldir, out float rendered) || Mathf.Abs(rendered - sampled) < 1.5f;
+                            if (!settled && now - phaseStart < wait + 45) return;
+                            lock (log) log.AppendLine($"[lod] rendered {(settled ? "ok" : "NOT settled")} sampled-rendered {sampled - rendered:0.0} m after {now - phaseStart:0}s");
+                        }
+                    }
                     // optional "walk x y seconds [run]": hold the move keys while the shots are taken
                     var wl = Arg(lines, "walk");
                     if (wl != null)
