@@ -167,6 +167,17 @@ namespace Starfall.EditorTools
                             Starfall.UI.GameInput.TestSprint = wp.Length > 3 && wp[3] == "run";
                         }
                     }
+                    // optional "onport dx dz": stand on the floating port's plaza, dx/dz metres from its centre
+                    var op = Arg(lines, "onport");
+                    if (op != null && Universe.Instance.Port != null)
+                    {
+                        var o = op.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+                        var pc = Universe.Instance.Port.Center + new Vector3(F(o[0]), 0, o.Length > 1 ? F(o[1]) : 0);
+                        var probe = pc + Vector3.up * 400;
+                        if (Universe.Instance.Port.Ground(probe, out float top, 900f)) probe.y = top + .1f; else probe = pc + Vector3.up * 2;
+                        me.Teleport(probe, Vector3.forward);
+                        lock (log) log.AppendLine("[onport] " + probe);
+                    }
                     // optional "skyboard": hop on the hover board (pirate must be on a planet or the port); combine with walk
                     if (System.Array.Exists(lines, l => l.Trim() == "skyboard")) { me.TestSkyboard(); lock (log) log.AppendLine("[skyboard] " + me.OnBoard); }
                     // optional "pilot yaw strafe seconds": take the helm of our ship and hold right-arrow (yaw) / A-D (strafe)
