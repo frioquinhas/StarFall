@@ -31,6 +31,7 @@ namespace Starfall.World
         Transform root; Light sun, fill, camFill; Volume volume; Cubemap sky; ColorAdjustments grade; IndirectLightingController indirect;
         readonly List<(Material mat, Transform planet)> atmospheres = new();
         readonly List<(Material mat, Transform planet, float radius, MeshRenderer mr)> cloudLayers = new();
+        readonly List<(Material mat, Transform planet, float radius)> ringLayers = new();
         readonly List<(Transform t, float size)> billboards = new();
         Mesh rockMesh; Material rockMat; readonly List<Matrix4x4[]> rockBatches = new();
 
@@ -175,6 +176,7 @@ namespace Starfall.World
                 var rm = Mats.LitTransparent(Color.white, TextureGen.Upload(strip, RW, 4, true, TextureWrapMode.Clamp), .1f);
                 rm.SetFloat("_DoubleSidedEnable", 1); HDMaterial.ValidateMaterial(rm);
                 Renderable(ring, MeshGen.Ring(inner, outer), rm);
+                ringLayers.Add((rm, g, R));
             }
             for (int m = 0; m < P.Moons; m++)
             {
@@ -280,7 +282,7 @@ namespace Starfall.World
             Ready = false;
             if (root) Destroy(root.gameObject);
             PlanetTerrain.Clear(); Starfall.Explore.SurfaceQuery.Height = PlanetTerrain.Height;
-            Bodies.Clear(); atmospheres.Clear(); cloudLayers.Clear(); billboards.Clear(); rockBatches.Clear();
+            Bodies.Clear(); atmospheres.Clear(); cloudLayers.Clear(); ringLayers.Clear(); billboards.Clear(); rockBatches.Clear();
         }
 
         void LateUpdate()
@@ -322,6 +324,13 @@ namespace Starfall.World
                 float a = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(shell * .3f, shell * 9f, alt)) * Mathf.Lerp(.55f, .9f, Mathf.InverseLerp(shell * 9f, shell * 40f, alt));
                 mr.enabled = a > .02f;
                 if (mr.enabled) mat.SetColor("_BaseColor", new Color(1, 1, 1, a));
+            }
+            // rings seen from the ground or low air are an edge-on line across the sky: keep them faint down there
+            foreach (var (rmat, planet, radius) in ringLayers)
+            {
+                if (!rmat) continue;
+                float alt = Vector3.Distance(cp, planet.position) - radius;
+                rmat.SetColor("_BaseColor", new Color(1, 1, 1, Mathf.Lerp(.2f, 1f, Mathf.InverseLerp(radius * .02f, radius * .25f, alt))));
             }
             foreach (var (t, size) in billboards) { t.rotation = Quaternion.LookRotation(t.position - cp); t.localScale = Vector3.one * size; }
             var rp = new RenderParams(rockMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true, worldBounds = new Bounds(sc, Vector3.one * 1e8f) };
