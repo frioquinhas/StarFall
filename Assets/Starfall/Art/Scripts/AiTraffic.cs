@@ -1,4 +1,4 @@
-// Ambient sky traffic around the pirate port: AI-generated ships (see AiArt) fly slow, banked loops above the
+﻿// Ambient sky traffic around the pirate port: AI-generated ships (see AiArt) fly slow, banked loops above the
 // port so the harbour feels busy. Visual only: no collisions, no networking, deterministic from the port seed.
 using System.Collections.Generic;
 using Starfall.World;
@@ -11,7 +11,7 @@ namespace Starfall.Art
         // model id, length class (m) used for spacing and speed
         static readonly (string id, float len)[] Fleet =
         {
-            ("AI_NaveHangar", 40), ("AI_NaveCaca", 18), ("AI_Inimigo", 22), ("AI_BaleiaCeu", 70),
+            ("AI_NaveHangar", 40), ("AI_NaveCaca", 18), ("AI_Inimigo", 22), ("AI_BaleiaCeu", 70), ("AI_GaleaoVermelho", 45), ("AI_Barcaca", 30), ("AI_Skiff", 7),
         };
 
         sealed class Flyer { public GameObject Go; public float Radius, Height, Speed, Phase, Wobble, Dir; }
@@ -55,9 +55,14 @@ namespace Starfall.Art
             {
                 if (!p.Go) continue;
                 var pos = c + east * p.Off.x + up * (p.Off.y + Mathf.Sin(t * .2f + p.Off.x) * p.Bob) + north * p.Off.z;
-                p.Go.transform.SetPositionAndRotation(pos, Quaternion.AngleAxis(t * p.Spin, up) * Quaternion.LookRotation(north, up));
+                // people and props standing on the harbour rock face the spire; everything else keeps a fixed heading
+                var face = p.Off.y == 0 ? -(east * p.Off.x + north * p.Off.z).normalized : north;
+                p.Go.transform.SetPositionAndRotation(pos, Quaternion.AngleAxis(t * p.Spin, up) * Quaternion.LookRotation(face, up));
             }
         }
+
+        // TRELLIS ships and the Meshy craft whose blue thrusters the references show lit; other Meshy models bake their own look
+        static bool Glows(string id) => !id.StartsWith("MESHY_") || id == "MESHY_Barcaca" || id == "MESHY_Skiff" || id == "MESHY_PranchaJato";
 
         void Spawn(Universe U)
         {
@@ -65,21 +70,57 @@ namespace Starfall.Art
             root = new GameObject("AI traffic").transform;   // positions are set from the live port centre every frame
             var rng = new System.Random(U.Port.Name != null ? U.Port.Name.GetHashCode() : 1234);
             // set pieces: a floating rock village and a trading station above the harbour
-            void Add(string id, Vector3 off, float spin, float bob)
+            void Add(string id, Vector3 off, float spin, float bob, bool ship = false)
             {
-                var go = AiArt.Prop(id, root, false);
+                // "MESHY_X|AI_X": the Meshy model when it has been imported, else the older TRELLIS one
+                if (id.Contains("|")) { var two = id.Split('|'); id = ArtLibrary.Model("Props/" + two[0] + "/" + two[0]) != null ? two[0] : two[1]; }
+                var go = AiArt.Prop(id, root, false, ship);
+                if (go != null && ship && Glows(id)) AiArt.AddEngineGlow(go, new Color(.35f, .7f, 1f) * 2.2f);
                 if (go != null) pieces.Add(new Piece { Go = go, Off = off, Spin = spin, Bob = bob });
             }
-            Add("AI_IlhaFlutuante", new Vector3(1500, 200, -900), 0, 6);
-            Add("AI_Estacao", new Vector3(-2200, 700, 2000), .6f, 0);
+            Add("MESHY_IlhaFlutuante|AI_IlhaFlutuante", new Vector3(1500, 200, -900), 0, 6);
+            Add("MESHY_Estacao|AI_Estacao", new Vector3(-2200, 700, 2000), .6f, 0);
+            Add("MESHY_EstacaoAnel|AI_EstacaoAnel", new Vector3(2600, 1400, 2400), 1.2f, 0);
+            Add("MESHY_NaveCapital|AI_NaveCapital", new Vector3(-900, 950, -2600), 0, 12, true);   // a capital ship riding at anchor
+            Add("MESHY_CidadeTorres|AI_CidadeTorres", new Vector3(-3200, 250, 700), 0, 4);     // a spired rock city drifting off the harbour
+            Add("MESHY_PortoTorres|AI_PortoTorres", new Vector3(2300, 120, -2300), 0, 4);
+            // crew and a tavern on the harbour rock (the top platform sits at the port centre)
+            Add("MESHY_PortoTaberna|AI_PortoTaberna", new Vector3(95, 0, -40), 0, 0);
+            Add("MESHY_Bruto|AI_Bruto", new Vector3(70, 0, 10), 0, 0);
+            Add("MESHY_Alien|AI_Alien", new Vector3(72, 0, 13), 0, 0);
+            Add("MESHY_Capitao2|AI_Heroi", new Vector3(68, 0, 15), 0, 0);
+            Add("MESHY_Heroina|AI_Heroina", new Vector3(66, 0, 11), 0, 0);
+            Add("MESHY_Capitao|AI_Capitao", new Vector3(74, 0, 9), 0, 0);
+            Add("MESHY_Robo|AI_Robo", new Vector3(70.5f, 0, 13.5f), 0, 0);
+            Add("MESHY_Buggy|AI_Buggy", new Vector3(80, 0, 25), 0, 0);
+            // Pedro's own Meshy models: a solar galleon riding at anchor off the rock, a sail skyboard by the buggy
+            Add("MESHY_Nave", new Vector3(160, 30, 40), 0, 1.5f, true);
+            Add("MESHY_Prancha", new Vector3(84, .6f, 20), 0, .15f, true);
+            // sea of clouds: more spired cities drifting at a distance
+            Add("MESHY_CidadeNuvens", new Vector3(-1800, 380, -1600), 0, 8);
+            Add("MESHY_CidadeNuvens", new Vector3(3400, 520, 600), 0, 10);
+            Add("MESHY_CidadeNuvens", new Vector3(600, 260, 3200), 0, 6);
+            Add("MESHY_Cidadela", new Vector3(-1300, 650, 1700), .3f, 10);   // the spired citadel of the night-port frame
+            // night port: dockworkers among the cargo on the harbour rock
+            Add("MESHY_Estivador", new Vector3(88, 0, -30), 0, 0);
+            Add("MESHY_Estivador", new Vector3(91, 0, -26), 0, 0);
+            Add("MESHY_Caixotes", new Vector3(86, 0, -34), 0, 0);
+            Add("MESHY_Caixotes", new Vector3(93, 0, -31), 0, 0);
+            Add("MESHY_Barris", new Vector3(89, 0, -35), 0, 0);
+            Add("MESHY_Barris", new Vector3(84, 0, -28), 0, 0);
+            Add("MESHY_Skiff", new Vector3(100, 1.2f, -20), 0, .2f, true);   // a skiff tied up at the quay
+            Add("MESHY_PranchaJato", new Vector3(82, .5f, 17), 0, .1f, true);
+            for (int l = 0; l < 6; l++) Add("MESHY_Lanterna", new Vector3(78 + l * 6, 0, -38 + (l % 2) * 14), 0, 0);   // lamp posts along the quay
             int n = 0;
-            for (int k = 0; k < 8; k++)
+            for (int k = 0; k < 14; k++)
             {
                 var (id, len) = Fleet[k % Fleet.Length];
+                var mid = "MESHY_" + id.Substring(3);   // the Meshy remake when it exists
+                if (ArtLibrary.Model("Props/" + mid + "/" + mid) != null) id = mid;
                 var go = AiArt.Prop(id, root, false, true);
                 if (go == null) continue;
-                go.name = id + " (tráfego)";
-                if (id != "AI_BaleiaCeu") AiArt.AddEngineGlow(go, new Color(.35f, .7f, 1f) * 2.2f);
+                go.name = id + " (trÃ¡fego)";
+                if (id != "AI_BaleiaCeu" && Glows(id)) AiArt.AddEngineGlow(go, new Color(.35f, .7f, 1f) * 2.2f);
                 flyers.Add(new Flyer
                 {
                     Go = go,

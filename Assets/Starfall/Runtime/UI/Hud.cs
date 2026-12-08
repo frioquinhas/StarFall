@@ -91,9 +91,9 @@ namespace Starfall.UI
             crosshair.enabled = false;
             toastText = UiKit.Label(hud.transform, "", 22, UiKit.Brass2, TextAnchor.MiddleCenter, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -170), new Vector2(1100, 40));
             playersText = UiKit.Label(hud.transform, "", 16, UiKit.Ink, TextAnchor.UpperRight, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-170, -150), new Vector2(300, 200));
-            help = UiKit.Panel(hud.transform, "Ajuda", new Vector2(0, 0), new Vector2(0, 0), new Vector2(20, 20), new Vector2(380, 330)).gameObject;
+            help = UiKit.Panel(hud.transform, "Ajuda", new Vector2(0, 0), new Vector2(0, 0), new Vector2(20, 20), new Vector2(380, 370)).gameObject;
             UiKit.Label(help.transform,
-                "<b>A pé</b>\nWASD andar · Shift correr · Espaço saltar (Shift+Espaço salto longo)\nRato olhar · Roda afastar a câmara\nF leme, canhão ou bote mais próximo\nFora do convés: jetpack WASD, Espaço/Ctrl sobe/desce\n\n" +
+                "<b>A pé</b>\nWASD andar · Shift correr · Espaço saltar (Shift+Espaço salto longo)\nRato olhar · Roda afastar a câmara\nF leme, canhão ou bote mais próximo · segura F junto a um casco para abordar\nB prancha voadora (terra, mar e porto)\nFora do convés: jetpack WASD, Espaço/Ctrl sobe/desce\n\n" +
                 "<b>Ao leme</b>\nW/S impulso · A/D lateral · Espaço/Ctrl subir/descer\nRato ou setas picar e guinar · Q/E rolar\nShift pós-combustão · J cruzeiro · X assistência\nClique canhões de proa · Z/C bordadas\nF largar o leme (no bote: atracar)\n\n<b>Ao canhão</b>\nRato apontar · Clique disparar · F largar\n\nH esconder ajuda · Esc pausa",
                 15, UiKit.Ink, TextAnchor.UpperLeft, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(-24, -20)).supportRichText = true;
             compass = UiKit.Panel(hud.transform, "Bússola", new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -26), new Vector2(560, 34), new Color(.05f, .04f, .08f, .45f)).rectTransform;
@@ -164,7 +164,7 @@ namespace Starfall.UI
         {
             if (string.IsNullOrEmpty(p)) return p;
             int i = p.IndexOf(" — ");
-            if (i <= 0 || i > 8) return p;
+            if (i <= 0 || i > 12) return p;
             return $"<b><color=#ffd68a>[ {p.Substring(0, i)} ]</color></b>  {p.Substring(i + 3)}";
         }
 

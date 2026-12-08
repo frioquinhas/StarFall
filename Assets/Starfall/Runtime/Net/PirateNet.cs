@@ -14,7 +14,7 @@ namespace Starfall.Net
 
     public struct PirateState : INetworkSerializeByMemcpy
     {
-        public PirateMode Mode; public ulong Ship; public Vector3 Off; public Quaternion Rot; public float Speed; public byte Air; public sbyte Cannon;
+        public PirateMode Mode; public ulong Ship; public Vector3 Off; public Quaternion Rot; public float Speed; public byte Air; public sbyte Cannon; public byte Board;
         public Vector3Int Sec;
         /// <summary>Ship-local on a deck; in open space, this machine's local coordinates (sent as sector + offset). Set Mode first.</summary>
         public Vector3 Pos
@@ -60,6 +60,13 @@ namespace Starfall.Net
         float heatTaken, lastStarDist = 99f; int heatFrames;
         public bool Started => started;
         public float Heat { get; private set; }
+        // skyboard (B): a hover board that rides 1 m over land and sea, owner-simulated like the rest of the pirate
+        bool onBoard; GameObject boardGo; bool boardShown;
+        public bool OnBoard => onBoard && mode == PirateMode.Free;
+        // "Segura F — abordar": hold F near a ship's hull to grapple onto its deck
+        float boardHold; ShipNet grappleTarget;
+        public const float GrappleRange = 30f, GrappleHold = .6f;
+        public float GrappleProgress => grappleTarget ? Mathf.Clamp01(boardHold / GrappleHold) : 0;
 
         void DriveCharacter(float speed, bool airborne, bool seated)
         {
@@ -278,6 +285,14 @@ namespace Starfall.Net
             if (overPort) { up = Vector3.up; g = new Vector3(0, -12f, 0); spaceFrame = Quaternion.identity; }
             if (onPort) { nearGround = true; pos.y = portTop; if (vel.y < 0) vel.y = 0; }
             var mv = GameInput.Move;
+            bool planetSide = body != null && !body.IsStar && surf < 2000f;
+            if (GameInput.BoardToggle)
+            {
+                if (onBoard) { onBoard = false; Hud.Toast("Saltaste da prancha."); }
+                else if ((nearGround || groundAlt < 3f) && (planetSide || overPort)) { onBoard = true; vel += up * 2f; Hud.Toast("Prancha voadora · Shift turbo · Espaço salto · B saltar"); }
+            }
+            if (onBoard && !(planetSide || overPort)) onBoard = false;
+            if (onBoard) { BoardTick(dt, body, up, g, overPort, portTop, mv); return; }
 
             if (nearGround)
             {
@@ -347,6 +362,119 @@ namespace Starfall.Net
                 }
             }
             if (GameInput.Interact) TryHelm();
+            GrappleTick(dt);
+        }
+
+        void BoardTick(float dt, Body body, Vector3 up, Vector3 g, bool overPort, float portTop, Vector2 mv)
+        {
+            var rig = CameraRig.Instance;
+            // floor = land or the sea surface (draught 0), or the port's decks
+            float floorAlt;
+            if (overPort) floorAlt = pos.y - portTop;
+            else floorAlt = (pos - body.Center).magnitude - Starfall.World.PlanetTerrain.FloorUnder(body, pos, 0f);
+            const float hover = 1.1f;
+            float upVel = Vector3.Dot(vel, up);
+            // spring towards the hover height; above it, a slow glide
+            float lift = floorAlt < hover * 2.5f ? (hover - floorAlt) * 30f - upVel * 7f : 0f;
+            vel += (up * lift + g * (floorAlt < hover * 2.5f ? 1f : .45f)) * dt;
+            var basis = rig ? rig.MoveBasis : Quaternion.identity;
+            var fwd = Vector3.ProjectOnPlane(basis * Vector3.forward, up).normalized; var right = Vector3.Cross(up, fwd);
+            var want = fwd * mv.y + right * mv.x; if (want.sqrMagnitude > 1) want.Normalize();
+            float speed = GameInput.Sprint ? 42f : 22f;
+            var tan = Vector3.ProjectOnPlane(vel, up);
+            tan = Vector3.Lerp(tan, want * speed, 1 - Mathf.Exp(-dt * (want.sqrMagnitude > .01f ? 1.6f : .7f)));   // drifty, like a board
+            vel = tan + up * Vector3.Dot(vel, up);
+            if (GameInput.Jump && floorAlt < hover * 2.5f) vel += up * 9f;
+            if (tan.sqrMagnitude > 1f)
+            {
+                // lean into turns: the facing follows the drift and banks a little with the stick
+                var look = Quaternion.LookRotation(tan.normalized, Quaternion.AngleAxis(-mv.x * 12f, tan.normalized) * up);
+                facing = Quaternion.Slerp(facing, look, dt * 6);
+            }
+            pos += vel * dt;
+            grounded = false; standingOn = overPort ? null : body;
+            if (overPort) { if (pos.y < portTop + .3f) { pos.y = portTop + .3f; if (vel.y < 0) vel.y = 0; } }
+            else
+            {
+                var d = pos - body.Center; float dist = d.magnitude;
+                float floor = Starfall.World.PlanetTerrain.FloorUnder(body, pos, 0f) + .3f;
+                if (dist < floor) { pos = body.Center + d / dist * floor; float vn = Vector3.Dot(vel, d / dist); if (vn < 0) vel -= d / dist * vn; }
+                pos = Starfall.Explore.ExploreCollision.Resolve(body, pos, ref vel);
+            }
+            var port = Universe.Instance.Port;
+            if (port != null && port.PushOut(ref pos, .4f, out var pn)) { float vn = Vector3.Dot(vel, pn); if (vn < 0) vel -= pn * vn; }
+            foreach (var s in ShipNet.All)
+            {
+                if (s.Model == null) continue;
+                var local = s.transform.InverseTransformPoint(pos);
+                if (local.sqrMagnitude > s.Model.Radius * s.Model.Radius || !ShipBuilder.InsideHull(s.Model, local, .6f)) continue;
+                var wn = (pos - s.transform.position).normalized; float vn = Vector3.Dot(vel - s.Velocity, wn);
+                if (vn < 0) vel -= wn * vn * 1.4f;
+                pos += wn * .3f;
+            }
+            if (GameInput.Interact) TryHelm();
+            GrappleTick(dt);
+        }
+
+        /// <summary>The ship whose hull is within grapple range while we are off its deck (null if none).</summary>
+        public ShipNet GrappleCandidate()
+        {
+            if (mode != PirateMode.Free) return null;
+            ShipNet best = null; float bestD = GrappleRange;
+            foreach (var s in ShipNet.All)
+            {
+                if (s.Model == null || s.Docked) continue;
+                float d = Vector3.Distance(pos, s.transform.position) - s.Model.Radius * .6f;
+                if (d < bestD) { bestD = d; best = s; }
+            }
+            return best;
+        }
+
+        void GrappleTick(float dt)
+        {
+            var t = HelmInReach() == null ? GrappleCandidate() : null;
+            if (t != grappleTarget) { grappleTarget = t; boardHold = 0; }
+            if (!t || !GameInput.InteractHeld) { boardHold = 0; return; }
+            boardHold += dt;
+            if (boardHold < GrappleHold) return;
+            // swing aboard: land on the boarding spot by the helm
+            onBoard = false; boardHold = 0; grappleTarget = null;
+            ship = t; mode = PirateMode.Deck; pos = t.Model.BoardLocal; vel = Vector3.zero; grounded = true;
+            facing = Quaternion.identity;
+            Hud.Toast("Abordagem! Estás no convés da " + t.DisplayName);
+        }
+
+        /// <summary>Test hook (AutoTest "skyboard").</summary>
+        public void TestSkyboard() { if (mode == PirateMode.Free) onBoard = true; }
+
+        void ShowBoard(bool on)
+        {
+            if (on == boardShown) return;
+            boardShown = on;
+            if (on && !boardGo)
+            {
+                boardGo = Starfall.Art.AiArt.Prop("MESHY_PranchaJato", transform, false) ?? Starfall.Art.AiArt.Prop("MESHY_Prancha", transform, false);
+                if (boardGo)
+                {
+                    // fit the model to a 2.2 m board under the feet
+                    var rs = boardGo.GetComponentsInChildren<Renderer>();
+                    if (rs.Length > 0)
+                    {
+                        var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
+                        float len = Mathf.Max(b.size.x, b.size.z, .01f);
+                        boardGo.transform.localScale *= 2.2f / len;
+                    }
+                }
+                else
+                {
+                    boardGo = GameObject.CreatePrimitive(PrimitiveType.Cube); Destroy(boardGo.GetComponent<Collider>());
+                    boardGo.transform.SetParent(transform, false); boardGo.transform.localScale = new Vector3(.6f, .08f, 2.1f);
+                    boardGo.GetComponent<Renderer>().sharedMaterial = Mats.Lit(new Color(.55f, .32f, .16f), .4f, 0f);
+                }
+                boardGo.name = "Prancha voadora";
+                boardGo.transform.localPosition = new Vector3(0, -.05f, 0);
+            }
+            if (boardGo) boardGo.SetActive(on);
         }
 
         void HelmTick()
@@ -387,6 +515,9 @@ namespace Starfall.Net
                 return helm.Docked ? $"F — lançar o {helm.DisplayName}" : $"F — pegar no leme da {helm.DisplayName}";
             }
             if (CannonInReach) return "F — guarnecer o canhão";
+            var gt = mode == PirateMode.Free ? GrappleCandidate() : null;
+            if (gt != null) return $"Segura F — abordar a {gt.DisplayName}" + (boardHold > 0 ? $"  {new string('▮', Mathf.CeilToInt(GrappleProgress * 6))}{new string('▯', 6 - Mathf.CeilToInt(GrappleProgress * 6))}" : "");
+            if (OnBoard) return "B — saltar da prancha · Shift turbo · Espaço salto";
             return "";
         }
 
@@ -508,9 +639,10 @@ namespace Starfall.Net
         {
             if (mode == PirateMode.Free) transform.SetPositionAndRotation(pos, facing);
             else transform.SetPositionAndRotation(ship.transform.TransformPoint(pos), ship.transform.rotation * facing);
-            float groundSpeed = mode == PirateMode.Deck ? new Vector2(vel.x, vel.z).magnitude : mode == PirateMode.Free && grounded ? vel.magnitude : 0;
+            float groundSpeed = mode == PirateMode.Deck ? new Vector2(vel.x, vel.z).magnitude : mode == PirateMode.Free && grounded && !onBoard ? vel.magnitude : 0;
+            ShowBoard(OnBoard);
             model?.Animate(groundSpeed, !grounded && mode != PirateMode.Helm, Time.deltaTime);
-            DriveCharacter(groundSpeed, !grounded && mode != PirateMode.Helm && mode != PirateMode.Cannon, mode == PirateMode.Helm);
+            DriveCharacter(groundSpeed, !grounded && !OnBoard && mode != PirateMode.Helm && mode != PirateMode.Cannon, mode == PirateMode.Helm);
             WriteState(groundSpeed);
         }
 
@@ -519,7 +651,7 @@ namespace Starfall.Net
             State.Value = new PirateState
             {
                 Mode = mode, Ship = ship ? ship.NetworkObjectId : 0, Pos = pos, Rot = facing, Speed = groundSpeed, Air = (byte)(grounded || mode == PirateMode.Helm || mode == PirateMode.Cannon ? 0 : 1),
-                Cannon = (sbyte)(mode == PirateMode.Cannon ? cannon : -1)
+                Cannon = (sbyte)(mode == PirateMode.Cannon ? cannon : -1), Board = (byte)(OnBoard ? 1 : 0)
             };
         }
 
@@ -550,8 +682,9 @@ namespace Starfall.Net
             if (st.Mode != PirateMode.Free && NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(st.Ship, out var no))
                 transform.SetPositionAndRotation(no.transform.TransformPoint(shownPos), no.transform.rotation * shownRot);
             else transform.SetPositionAndRotation(shownPos, shownRot);
-            model?.Animate(st.Speed, st.Air == 1, dt);
-            DriveCharacter(st.Speed, st.Air == 1, st.Mode == PirateMode.Helm);
+            model?.Animate(st.Speed, st.Air == 1 && st.Board == 0, dt);
+            DriveCharacter(st.Speed, st.Air == 1 && st.Board == 0, st.Mode == PirateMode.Helm);
+            ShowBoard(st.Board == 1 && st.Mode == PirateMode.Free);
         }
     }
 }

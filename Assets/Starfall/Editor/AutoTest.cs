@@ -167,6 +167,8 @@ namespace Starfall.EditorTools
                             Starfall.UI.GameInput.TestSprint = wp.Length > 3 && wp[3] == "run";
                         }
                     }
+                    // optional "skyboard": hop on the hover board (pirate must be on a planet or the port); combine with walk
+                    if (System.Array.Exists(lines, l => l.Trim() == "skyboard")) { me.TestSkyboard(); lock (log) log.AppendLine("[skyboard] " + me.OnBoard); }
                     // optional "pilot yaw strafe seconds": take the helm of our ship and hold right-arrow (yaw) / A-D (strafe)
                     var pl = Arg(lines, "pilot");
                     if (pl != null && me.Ship != null)

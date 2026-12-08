@@ -1,8 +1,9 @@
-// AI-generated models (TRELLIS.2 on the local PC, converted by Tools/Blender/art/import_ai_glb.py).
+﻿// AI-generated models (TRELLIS.2 on the local PC, converted by Tools/Blender/art/import_ai_glb.py).
 // Each lives in Resources/StarfallArt/Props/<id>/ as <id>.fbx + <id>_A (albedo) + <id>_M (HDRP mask), and its
 // FBX material is named "AI_<id>"; ArtLibrary.Get hands such slots to Material() below.
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Playables;
 using UnityEngine.Rendering.HighDefinition;
 
 namespace Starfall.Art
@@ -11,7 +12,7 @@ namespace Starfall.Art
     {
         static readonly Dictionary<string, Material> mats = new();
         /// <summary>Strength of the albedo self-light (HDR, same scale as Mats.SetEmissive).</summary>
-        public static float SelfLight = .35f;
+        public static float SelfLight = .45f;   // screen-relative (exposure weight 0): bright skies set a dark exposure, the references light ships warm
 
         public static Material Material(string id)
         {
@@ -28,11 +29,15 @@ namespace Starfall.Art
                 m.SetFloat("_SmoothnessRemapMin", 0); m.SetFloat("_SmoothnessRemapMax", 1);
                 m.SetFloat("_AORemapMin", 0); m.SetFloat("_AORemapMax", 1);
             }
+            var n = Resources.Load<Texture2D>(dir + "_N");   // Meshy models ship a real normal map
+            if (n) { m.SetTexture("_NormalMap", n); m.SetFloat("_NormalScale", 1f); m.EnableKeyword("_NORMALMAP"); m.EnableKeyword("_NORMALMAP_TANGENT_SPACE"); }
+            bool meshy = id.StartsWith("MESHY_");   // proper PBR, lit albedo: needs much less self-light than TRELLIS
             var e = Resources.Load<Texture2D>(dir + "_E");   // engines, lamps, windows
             // TRELLIS albedo is de-lit and dark, and space has little ambient light, so the side away from the sun
             // went black. A faint self-light from the albedo keeps the painted look (the concept art never goes black).
             if (e) Mats.SetEmissive(m, Color.white * 2.5f, e);
-            else Mats.SetEmissive(m, new Color(1f, .9f, .8f) * SelfLight, a);
+            else Mats.SetEmissive(m, new Color(1f, .9f, .8f) * (meshy ? SelfLight * .75f : SelfLight), a);
+            if (!e) m.SetFloat("_EmissiveExposureWeight", 0f);   // keep the self-light visible whatever the sky does to exposure
             HDMaterial.ValidateMaterial(m);
             m.name = "AI_" + id;
             mats[id] = m;
@@ -80,7 +85,29 @@ namespace Starfall.Art
             var go = ArtLibrary.Prop(id, holder.transform, collider);
             ArtLibrary.ApplyMaterials(go, Gen.Faction.Livre);
             if (vehicle) FaceForward(holder.transform, go.transform);
+            // Meshy models face glTF +Z, which lands on the holder's -Z after the FBX round trip: turn them to +Z
+            else if (id.StartsWith("MESHY_")) go.transform.RotateAround(holder.transform.position, holder.transform.up, 180f);
+            Play(go, id, "Idle");
             return holder;
+        }
+
+        /// <summary>Loops a clip of a rigged Meshy character (clips Idle, Walk, Run live in its FBX). No-op for statics.</summary>
+        public static void Play(GameObject model, string id, string clip)
+        {
+            var an = model.GetComponentInChildren<Animator>(); if (!an) return;
+            AnimationClip pick = null;
+            foreach (var c in Resources.LoadAll<AnimationClip>(ArtLibrary.Root + "Props/" + id + "/" + id))
+                if (!c.name.StartsWith("__preview") && c.name.Contains(clip)) { pick = c; break; }
+            if (!pick) return;
+            an.applyRootMotion = false;
+            var g = UnityEngine.Playables.PlayableGraph.Create(id);
+            g.SetTimeUpdateMode(UnityEngine.Playables.DirectorUpdateMode.GameTime);
+            var output = UnityEngine.Animations.AnimationPlayableOutput.Create(g, clip, an);
+            var cp = UnityEngine.Animations.AnimationClipPlayable.Create(g, pick);
+            output.SetSourcePlayable(cp);
+            // a random start so a crowd does not breathe in unison
+            UnityEngine.Playables.PlayableExtensions.SetTime(cp, Random.value * pick.length);
+            g.Play();
         }
 
         /// <summary>Turns the model so its thinner end (the bow; engines make the stern bulky) points along +Z.</summary>

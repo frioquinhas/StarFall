@@ -19,6 +19,8 @@ namespace Starfall.UI
         public static float Roll => K(KeyCode.Q) - K(KeyCode.E);
         public static bool Sprint => K(KeyCode.LeftShift) > 0 || (TestSprint && Time.time < TestMoveUntil);
         public static bool Interact => Down(KeyCode.F);
+        public static bool InteractHeld => K(KeyCode.F) > 0;
+        public static bool BoardToggle => Down(KeyCode.B);
         public static bool Jump => Down(KeyCode.Space);
         public static bool FireDown => !Blocked && Cursor.lockState == CursorLockMode.Locked && Input.GetMouseButtonDown(0);
         public static Vector2 Look => Blocked || Cursor.lockState != CursorLockMode.Locked ? Vector2.zero : new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
