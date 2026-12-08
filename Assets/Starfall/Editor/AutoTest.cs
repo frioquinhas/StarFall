@@ -201,7 +201,7 @@ namespace Starfall.EditorTools
                     {
                         var pp = pl.Split(' ', System.StringSplitOptions.RemoveEmptyEntries); var ic2 = System.Globalization.CultureInfo.InvariantCulture;
                         pilotShip = me.Ship; pilotFwd0 = me.Ship.transform.forward; pilotUp0 = me.Ship.transform.up;
-                        me.Ship.RequestHelmRpc();
+                        me.TestHelm(me.Ship);
                         Starfall.UI.GameInput.TestYaw = float.Parse(pp[0], ic2);
                         Starfall.UI.GameInput.TestMove = new Vector2(float.Parse(pp[1], ic2), 0);
                         Starfall.UI.GameInput.TestMoveUntil = Time.time + float.Parse(pp[2], ic2);

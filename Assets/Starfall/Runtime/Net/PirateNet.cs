@@ -444,6 +444,9 @@ namespace Starfall.Net
             Hud.Toast("Abordagem! Estás no convés da " + t.DisplayName);
         }
 
+        /// <summary>Test hook (AutoTest "pilot"): take the helm of a ship like pressing F there, so the camera follows.</summary>
+        public void TestHelm(ShipNet s) { if (!s) return; pendingHelm = s; pendingSince = Time.time; s.RequestHelmRpc(); }
+
         /// <summary>Test hook (AutoTest "skyboard").</summary>
         public void TestSkyboard() { if (mode == PirateMode.Free) onBoard = true; }
 
