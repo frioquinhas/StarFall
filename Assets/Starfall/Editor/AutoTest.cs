@@ -84,7 +84,7 @@ namespace Starfall.EditorTools
                 SessionState.SetString("sf_at_id", id);
                 try { File.WriteAllText(Path.Combine(Root, "active.txt"), id); } catch { }
                 SessionState.SetInt("sf_at_phase", 0);
-                SessionState.SetInt("sf_at_shot", 0); SessionState.SetInt("sf_at_posed", -1);
+                SessionState.SetInt("sf_at_shot", 0); SessionState.SetInt("sf_at_posed", -1); SessionState.SetInt("sf_at_lod", 0);
                 lock (log) log.Clear();
                 Status("starting " + id);
                 EditorApplication.EnterPlaymode();
@@ -155,19 +155,6 @@ namespace Starfall.EditorTools
                     float wait = float.TryParse(Arg(lines, "wait") ?? "8", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var w) ? w : 8;
                     if (!ready) { if (now - phaseStart > 120) Finish(id, "timeout: o pirata nunca ficou a bordo"); return; }
                     if (now - phaseStart < wait) return;
-                    // on a planet, also wait (up to 45 s more) until the terrain LOD under the pirate is fully refined:
-                    // coarse chunks can sit hundreds of metres off the real ground (mesas), so plants and clouds looked wrong
-                    {
-                        var lb = Universe.Instance.Nearest(me.transform.position, out float lsurf);
-                        if (lb != null && !lb.IsStar && lsurf < 3000 && PlanetTerrain.Has(lb))
-                        {
-                            var ldir = lb.T.InverseTransformDirection((me.transform.position - lb.Center).normalized);
-                            float sampled = PlanetTerrain.Height(lb, ldir);
-                            bool settled = !PlanetLod.RenderedHeight(lb, ldir, out float rendered) || Mathf.Abs(rendered - sampled) < 1.5f;
-                            if (!settled && now - phaseStart < wait + 45) return;
-                            lock (log) log.AppendLine($"[lod] rendered {(settled ? "ok" : "NOT settled")} sampled-rendered {sampled - rendered:0.0} m after {now - phaseStart:0}s");
-                        }
-                    }
                     // optional "walk x y seconds [run]": hold the move keys while the shots are taken
                     var wl = Arg(lines, "walk");
                     if (wl != null)
@@ -229,6 +216,22 @@ namespace Starfall.EditorTools
                     // "gap 0.1" in the request: shots this far apart (frame sequences for animation checks)
                     double gap = double.TryParse(Arg(lines, "gap") ?? ".6", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gp) ? gp : .6;
                     if (now - phaseStart < gap) return;
+                    // before the first shot, on a planet: wait (up to 45 s) until the terrain LOD under the pirate is fully
+                    // refined (explore landings teleport late; coarse chunks can sit hundreds of metres off the ground on mesas)
+                    if (i == 0 && SessionState.GetInt("sf_at_lod", 0) == 0)
+                    {
+                        var lme = PirateNet.Local;
+                        var lb = lme ? Universe.Instance.Nearest(lme.transform.position, out float lsurf) : null;
+                        if (lb != null && !lb.IsStar && lsurf < 3000 && PlanetTerrain.Has(lb))
+                        {
+                            var ldir = lb.T.InverseTransformDirection((lme.transform.position - lb.Center).normalized);
+                            float sampled = PlanetTerrain.Height(lb, ldir);
+                            bool settled = !PlanetLod.RenderedHeight(lb, ldir, out float rendered) || Mathf.Abs(rendered - sampled) < 1.5f;
+                            if (!settled && now - phaseStart < 45) return;
+                            lock (log) log.AppendLine($"[lod] {(settled ? "settled" : "NOT settled")} sampled-rendered {sampled - rendered:0.0} m after {now - phaseStart:0}s");
+                        }
+                        SessionState.SetInt("sf_at_lod", 1); phaseStart = now;
+                    }
                     // ground and staged-scene (go:) shots: park the camera first (the look reads the air around the camera) and give the terrain LOD a few seconds to stream in
                     if ((shots[i].Target == "ground" || shots[i].Target.StartsWith("go:")) && SessionState.GetInt("sf_at_posed", -1) != i)
                     {
