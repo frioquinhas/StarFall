@@ -131,7 +131,8 @@ namespace Starfall.World
                 if (!ice)
                 {
                     float land = Mathf.Max(0, h - g.Sea) / Mathf.Max(.05f, 1 - g.Sea);
-                    float beach = 1 - Smooth01(Mathf.InverseLerp(.006f, .022f, land + v * .02f));
+                    // the coast is very flat (h changes ~.01 per km), so a ~40 m beach is a land band of ~.001
+                    float beach = 1 - Smooth01(Mathf.InverseLerp(.0003f, .0016f, land + v * .002f));
                     switch (g.Type)
                     {
                         case PlanetType.Verdejante: case PlanetType.Oceanico:
@@ -148,7 +149,7 @@ namespace Starfall.World
                 // shallows lighter and greener near the coast
                 float shallow = Mathf.Clamp01(1 - (g.Sea - h) * 18f);
                 c = Vector3.Lerp(c, c * 1.25f + new Vector3(0, 18, 14), shallow * .6f);
-                if (g.Type != PlanetType.Vulcanico && g.Type != PlanetType.Gelado) sandW = shallow * .85f;   // sandy seabed in the shallows
+                if (g.Type != PlanetType.Vulcanico && g.Type != PlanetType.Gelado) sandW = Smooth01((shallow - .97f) / .03f) * .6f;   // sandy seabed only in the first metres of water (bright sand read as a white band)
             }
             c = new Vector3(c.x * g.Hk, c.y, c.z * (2 - g.Hk));
             byte B(float f) => (byte)Mathf.Clamp(Mathf.RoundToInt(f), 0, 255);
