@@ -2,6 +2,7 @@
 // never painted). A huge ringed gas giant hangs over the dusk side and an ocean moon-world over the night side.
 // They are true 3D spheres and rings lit by the real star, with surface maps baked once on the GPU at 4096x2048
 // (Hidden/Starfall/PlanetBake). Visual only: no gravity, no landing. Boots itself on clients.
+using Starfall.Gen;
 using UnityEngine;
 using UnityEngine.Rendering.HighDefinition;
 
