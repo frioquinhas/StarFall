@@ -221,7 +221,7 @@ namespace Starfall.EditorTools
                     if (i == 0 && SessionState.GetInt("sf_at_lod", 0) == 0)
                     {
                         var lme = PirateNet.Local;
-                        var lb = lme ? Universe.Instance.Nearest(lme.transform.position, out float lsurf) : null;
+                        float lsurf = float.MaxValue; var lb = lme ? Universe.Instance.Nearest(lme.transform.position, out lsurf) : null;
                         if (lb != null && !lb.IsStar && lsurf < 3000 && PlanetTerrain.Has(lb))
                         {
                             var ldir = lb.T.InverseTransformDirection((lme.transform.position - lb.Center).normalized);
