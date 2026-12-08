@@ -385,6 +385,7 @@ namespace Starfall.Explore
 
         public static void Clear() { batches.Clear(); solids.Clear(); body = null; if (shaftRoot) UnityEngine.Object.Destroy(shaftRoot.gameObject); shaftRoot = null; shaftObjs.Clear(); }
 
+        static float logAt;
         static void Build(Body b, Vector3 local, string seed)
         {
             body = b; builtAt = local; refreshAt = Time.time + 20f;
@@ -407,7 +408,7 @@ namespace Starfall.Explore
                     cells.Add(PoiGen.CellOf((up * R + (east * gx + north * gy) * (Cell * .5f)).normalized, nFine));
                 }
             var ground = SurfaceQuery.Ground(b, local);
-            bool sea = PlanetTerrain.Has(b);
+            bool sea = PlanetTerrain.Has(b); int wet = 0;
             foreach (var cell in cells)
             {
                 var rng = new Rng(Rng.Hash($"{seed}/{b.Planet.Index}/{cell}"));
@@ -425,7 +426,7 @@ namespace Starfall.Explore
                         float yaw = rng.Range(0, 360), tx = k.Tilt ? rng.Range(-12, 12) : rng.Range(-3, 3);
                         if (dist > k.Range) continue;
                         var d = PoiGen.FaceDir(cell.Face, su, tv); var g = SurfaceQuery.Ground(b, d);
-                        if (sea && g.sqrMagnitude <= (R + .52f) * (R + .52f)) continue;   // sea and the wet shore ramp (dry land starts .5 m up; flat coastal plains sit just above it)
+                        if (sea && g.sqrMagnitude <= (R + .05f) * (R + .05f)) { wet++; continue; }   // only the sea itself: low coastal plains can sit a few cm above the water
                         bool blocked = false; foreach (var (c, rr) in poiCentres) if ((c - g).sqrMagnitude < rr * rr) { blocked = true; break; }
                         if (blocked) continue;
                         var rot = Quaternion.LookRotation(Vector3.ProjectOnPlane(north, d).normalized, d) * Quaternion.Euler(tx, yaw, 0);
@@ -443,6 +444,11 @@ namespace Starfall.Explore
                 }
             }
             foreach (var bt in batches) { bt.World = new Matrix4x4[bt.Local.Count]; bt.WorldFar = new Matrix4x4[bt.LocalFar.Count]; }
+            if (Application.isEditor && (Time.time > logAt || batches.Count == 0))
+            {
+                logAt = Time.time + 30f; int placed = 0; foreach (var bt in batches) placed += bt.Local.Count + bt.LocalFar.Count;
+                Debug.Log($"[Starfall] Flora build on {b.Name} ({b.Planet.Type}): {placed} plants, {wet} skipped as water, ground {ground.magnitude - R:0.00} m above sea, {list.Count} kinds");
+            }
             if (Application.isEditor && shaftSpots.Count > 0 && Universe.Instance != null)
                 Debug.Log($"[Starfall] Flora: {shaftSpots.Count} sun shafts, sun elevation {Vector3.Dot(local.normalized, Universe.Instance.SunwardLocal(b)):0.00}");
         }
