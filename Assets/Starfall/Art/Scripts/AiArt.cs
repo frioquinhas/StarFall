@@ -10,6 +10,8 @@ namespace Starfall.Art
     public static class AiArt
     {
         static readonly Dictionary<string, Material> mats = new();
+        /// <summary>Strength of the albedo self-light (HDR, same scale as Mats.SetEmissive).</summary>
+        public static float SelfLight = .35f;
 
         public static Material Material(string id)
         {
@@ -27,7 +29,10 @@ namespace Starfall.Art
                 m.SetFloat("_AORemapMin", 0); m.SetFloat("_AORemapMax", 1);
             }
             var e = Resources.Load<Texture2D>(dir + "_E");   // engines, lamps, windows
+            // TRELLIS albedo is de-lit and dark, and space has little ambient light, so the side away from the sun
+            // went black. A faint self-light from the albedo keeps the painted look (the concept art never goes black).
             if (e) Mats.SetEmissive(m, Color.white * 2.5f, e);
+            else Mats.SetEmissive(m, new Color(1f, .9f, .8f) * SelfLight, a);
             HDMaterial.ValidateMaterial(m);
             m.name = "AI_" + id;
             mats[id] = m;

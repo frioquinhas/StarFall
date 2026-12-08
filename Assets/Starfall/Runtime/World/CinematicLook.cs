@@ -26,7 +26,7 @@ namespace Starfall.World
         bool castersFixed;
         Color haze; float hazeDensity;
         Fog dayFog; WhiteBalance dayWb; Color sunBase;
-        Vector4 skyK; Vector3 skyUp = Vector3.up, skySun = Vector3.up, skyRight = Vector3.forward; Color skyTint = Color.white; Vector2 cloudOff;
+        Vector4 skyK, nebK; Vector3 skyUp = Vector3.up, skySun = Vector3.up, skyRight = Vector3.forward; Color skyTint = Color.white; Vector2 cloudOff;
 
         // tuning (kept as fields so they are easy to tweak from the inspector while playing)
         [Range(0, 1)] public float brush = .4f;
@@ -35,8 +35,12 @@ namespace Starfall.World
         public float inkFar = 1500f;
         public float grain = .03f;
         public bool paintedPass = true;
-        [Range(0, 1)] public float cloudCover = .7f;   // painted cumulus inside a planet's air
+        [Range(0, 1)] public float cloudCover = .85f;   // painted cumulus inside a planet's air
         [Range(0, 1)] public float spaceSky = .8f;      // richer, brighter nebulae behind ships in space
+        [Range(0, 2)] public float nebula = .8f;          // painted nebula behind everything in space (concept frames 1 and 4)
+        public float spaceFill = 1.1f;                    // violet nebula light on the shade side of ships in space (lux)
+        public float rimLight = 2.6f;                     // warm golden back light that outlines ships in space (lux)
+        Light rim;
         public bool dayShafts = false;   // HDRP volumetric fog darkened everything on the PC (forest-after vs forest-nofog, 2026-12-07): off
 
         public static void Apply(Transform root, VolumeProfile prof, Light sun, Light fill)
@@ -96,7 +100,7 @@ namespace Starfall.World
                 st.balance.Override(-8f);
             }
             var smh = prof.Add<ShadowsMidtonesHighlights>(true);
-            smh.shadows.Override(new Vector4(.9f, .95f, 1.12f, -.02f));
+            smh.shadows.Override(new Vector4(.95f, .98f, 1.12f, .03f));   // lifted: shade read as black in the concept comparison
             smh.midtones.Override(new Vector4(1.02f, 1f, .97f, 0f));
             smh.highlights.Override(new Vector4(1.05f, 1f, .9f, 0f));
             if (prof.TryGet<ColorAdjustments>(out var ca)) ca.saturation.Override(20f);
@@ -119,6 +123,15 @@ namespace Starfall.World
             dayFog.depthExtent.Override(220f);
             dayWb = prof.Add<WhiteBalance>(true); dayWb.temperature.Override(0f); dayWb.tint.Override(0f);
             if (sun && sun.TryGetComponent<HDAdditionalLightData>(out var sd0)) { sd0.affectsVolumetric = true; sd0.volumetricDimmer = 1f; }
+
+            // ---------- golden rim light for space (from behind the subject toward the camera every frame, so it only catches edges)
+            var rgo = new GameObject("Luz de recorte"); rgo.transform.SetParent(transform, false);
+            rim = rgo.AddComponent<Light>(); rim.type = LightType.Directional; rim.color = new Color(1f, .76f, .42f);
+            rim.intensity = 0f; rim.shadows = LightShadows.None; rim.enabled = false;
+            if (!rgo.TryGetComponent<HDAdditionalLightData>(out var rd)) rd = rgo.AddComponent<HDAdditionalLightData>();
+            // the fake fill and rim must not light the nebula fog around the camera (it turned the whole sky flat violet)
+            rd.affectsVolumetric = false;
+            if (fill && fill.TryGetComponent<HDAdditionalLightData>(out var fd)) fd.affectsVolumetric = false;
 
             // ---------- painted pass
             var shader = Shader.Find("Starfall/PaintedFilter");
@@ -174,8 +187,9 @@ namespace Starfall.World
                 }
             }
             if (indirect != null) indirect.indirectDiffuseLightingMultiplier.value = Mathf.Lerp(1.6f, 1.5f, dayAir);
-            // Pedro (2026-12-07): ships are lit only by their own lamps and the nearest star; no camera light,
-            // no fake space fill. Only a planet's sky still lights things from above inside its air.
+            // no camera light. In space (2026-12-08, Pedro: "make it exactly like the concept"): the concept frames light
+            // ships with a warm star key, a violet light from the nebula on the shade side and a golden rim.
+            float space = 1f - air;
             if (camFill) { camFill.intensity = 0; camFill.enabled = false; }
             // the shadowless fill becomes the sky light: from overhead (a little off-vertical so shapes read), tinted
             // with the air by day and a deep moonlit blue at night, so the ground is never pitch black
@@ -191,7 +205,12 @@ namespace Starfall.World
                     fill.color = Color.Lerp(fillColor, Color.Lerp(nightTint, dayTint, day), air);
                     fill.intensity = Mathf.Lerp(fillIntensity, Mathf.Lerp(1.4f, 3.8f, day), air);   // ~1.75x: shade sides of trunks, rocks and the pirate were near black
                 }
-                else { fill.color = fillColor; fill.intensity = fillIntensity; }
+                else
+                {
+                    fill.color = new Color(.62f, .44f, 1f);
+                    fill.intensity = spaceFill * space;
+                    if (sunLight) fill.transform.rotation = Quaternion.LookRotation(-sunLight.transform.forward + Vector3.up * .3f);
+                }
                 fill.enabled = fill.intensity > .001f;
             }
             // haze (display colour, the pass runs after tone mapping): pale air tint by day, deep violet at night
@@ -199,7 +218,12 @@ namespace Starfall.World
             var nightHaze = new Color(.09f, .09f, .2f);
             haze = Color.Lerp(nightHaze, dayHaze, day); haze.a = air * Mathf.Lerp(.15f, .3f, day);   // light touch: the planet's Atmosphere.shader now hazes the terrain too (2026-12-07)
             hazeDensity = 1f / 5000f;
-            skyUp = up; skyTint = tint; skyK = new Vector4(air, day, cloudCover, spaceSky);
+            skyUp = up; skyTint = tint; skyK = new Vector4(air, day, cloudCover, spaceSky); nebK = new Vector4(nebula * space, 3.7f, 0, 0);
+            if (rim)
+            {
+                rim.intensity = rimLight * space; rim.enabled = rim.intensity > .01f;
+                if (cam) rim.transform.rotation = Quaternion.LookRotation(-cam.transform.forward - cam.transform.up * .45f + cam.transform.right * .25f);   // from behind the subject, toward the camera
+            }
             // sun shafts and a warmer, greener grade only by day inside the air
             float shafts = air * day;
             if (dayFog != null)
@@ -211,7 +235,7 @@ namespace Starfall.World
             }
             // the sun warms up inside the air by day (light through more atmosphere), back to the star colour in space
             if (sunLight) sunLight.color = Color.Lerp(sunBase, new Color(1f, .9f, .75f), air * day);
-            if (dayWb != null) { dayWb.temperature.value = 7f * shafts; dayWb.tint.value = -4f * shafts; }
+            if (dayWb != null) { dayWb.temperature.value = 12f * shafts; dayWb.tint.value = -4f * shafts; }
         }
 
         // glowing and see-through things must not cast sun shadows: the sun is aimed from the star at the camera, so
@@ -239,6 +263,8 @@ namespace Starfall.World
             var dbg = System.IO.File.Exists(p) ? System.IO.File.ReadAllText(p) : "";
             if (dbg.Contains("nopaint")) paintedPass = false;
             if (dbg.Contains("nofog")) dayShafts = false;
+            if (dbg.Contains("nonebula")) nebula = 0f;
+            if (dbg.Contains("nospacelight")) { spaceFill = 0f; rimLight = 0f; }
         }
 #endif
 
@@ -259,7 +285,7 @@ namespace Starfall.World
                 painted.SetColor("_Haze", haze); painted.SetFloat("_HazeDensity", hazeDensity);
                 painted.SetVector("_SkyK", skyK); painted.SetVector("_Up", skyUp); painted.SetVector("_SunDir", skySun);
                 painted.SetVector("_Right", skyRight); painted.SetColor("_SkyTint", skyTint);
-                painted.SetVector("_CloudOff", cloudOff);
+                painted.SetVector("_CloudOff", cloudOff); painted.SetVector("_NebK", nebK);
             }
         }
     }

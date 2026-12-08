@@ -72,6 +72,44 @@ Shader "Starfall/PaintedFilter"
         return s / 0.97;
     }
 
+    // 3D value noise for the painted space nebula (direction based, so it stays put as the camera turns)
+    float H3(float3 p) { return frac(sin(dot(p, float3(127.1, 311.7, 74.7))) * 43758.5453); }
+    float VNoise3(float3 p)
+    {
+        float3 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f);
+        float a = lerp(lerp(H3(i), H3(i + float3(1,0,0)), f.x), lerp(H3(i + float3(0,1,0)), H3(i + float3(1,1,0)), f.x), f.y);
+        float b = lerp(lerp(H3(i + float3(0,0,1)), H3(i + float3(1,0,1)), f.x), lerp(H3(i + float3(0,1,1)), H3(i + 1), f.x), f.y);
+        return lerp(a, b, f.z);
+    }
+    float Fbm3(float3 p, int oct)
+    {
+        float s = 0, a = 0.5, n = 0;
+        [loop] for (int k = 0; k < oct; k++) { s += a * VNoise3(p); n += a; p = p * 2.03 + 11.7; a *= 0.5; }
+        return s / n;
+    }
+    float4 _NebK;   // x = strength (0 inside a planet's air), y = seed offset
+
+    // a dense painted nebula behind everything in space: violet body, magenta and orange glowing veils, dark dust
+    // lanes and teal wisps, like the concept frames (added on top of the real sky so its stars and clouds stay)
+    float3 PaintNebula(float3 col, float3 dir)
+    {
+        float3 p = dir * 1.25 + _NebK.y;
+        float3 warp = float3(Fbm3(p + 3.1, 3), Fbm3(p + 9.7, 3), Fbm3(p + 17.3, 3)) - 0.5;
+        float body = Fbm3(p + warp * 1.4, 5);
+        float veil = Fbm3(p * 2.2 + warp * 2.0 + 5.0, 4);
+        float dust = Fbm3(p * 3.1 - warp + 21.0, 3);
+        float3 c = float3(0.012, 0.008, 0.03);                                          // near-black space between the clouds
+        c = lerp(c, float3(0.22, 0.08, 0.34), smoothstep(0.50, 0.72, body));            // violet clouds
+        c = lerp(c, float3(0.70, 0.18, 0.46), smoothstep(0.58, 0.85, veil) * smoothstep(0.52, 0.70, body)); // magenta
+        c += float3(1.00, 0.52, 0.20) * pow(smoothstep(0.62, 0.95, veil * body * 1.7), 2.0) * 0.8;           // orange glow
+        c += float3(0.08, 0.28, 0.45) * smoothstep(0.66, 0.85, dust) * smoothstep(0.42, 0.55, body) * 0.35; // blue-teal wisps
+        c *= lerp(1.0, 0.35, smoothstep(0.55, 0.75, dust) * smoothstep(0.45, 0.6, body)); // dark dust lanes
+        // fine star dust inside the clouds
+        float3 sp = dir * 900.0; float st = H3(floor(sp));
+        c += step(0.9993, st) * 0.9 * (0.3 + body);
+        return col + c * _NebK.x;
+    }
+
     // golden-hour sky with sun glow and painted cumulus (display colours: the pass runs after tone mapping)
     float3 PaintSky(float3 col, float3 dir)
     {
@@ -100,7 +138,7 @@ Shader "Starfall/PaintedFilter"
         {
             float3 fwd = normalize(cross(_Right.xyz, up)), rt = normalize(cross(up, fwd));
             float2 t = float2(dot(dir, rt), dot(dir, fwd)) / (g + 0.22);   // curved dome: less streaking at the horizon
-            float2 q = t * 0.38 + _CloudOff.xy;
+            float2 q = t * 1.1 + _CloudOff.xy;   // ~5-6 cumulus across the overhead sky
             float n = Fbm(q);
             float cov = lerp(0.72, 0.42, _SkyK.z);
             float dens = smoothstep(cov, cov + 0.12, n);   // firm painted edges, puffy cumulus
@@ -108,7 +146,7 @@ Shader "Starfall/PaintedFilter"
             float2 st = float2(dot(sun, rt), dot(sun, fwd));
             float n2 = Fbm(q + normalize(st + 1e-4) * 0.12);
             float lit = saturate((n - n2) * 9.0 + 0.5 + (n - cov) * 1.5);
-            float3 cLit = lerp(float3(1.0, 0.93, 0.80), float3(1.0, 0.74, 0.50), low);
+            float3 cLit = lerp(float3(1.0, 0.90, 0.74), float3(1.0, 0.72, 0.46), low);   // golden cumulus tops
             float3 cShade = float3(0.52, 0.50, 0.72);
             float3 cc = lerp(cShade, cLit, lit);
             cc += float3(1.0, 0.80, 0.55) * pow(saturate(sd), 6.0) * 0.5 * (1.0 - dens * 0.5);   // silver lining near the sun
@@ -167,15 +205,19 @@ Shader "Starfall/PaintedFilter"
             // ---- sky pixels: painted sky inside the air, richer nebulae in space
             float3 pw = ComputeWorldSpacePosition(varyings.positionCS.xy * _ScreenSize.zw, 0.5, UNITY_MATRIX_I_VP);
             float3 dir = -GetWorldSpaceNormalizeViewDir(pw);
+            
             if (_SkyK.x > 0.001) col = PaintSky(col, dir);
             float sp = _SkyK.w * (1.0 - _SkyK.x);
             if (sp > 0.001)
             {
-                float l = dot(col, float3(0.299, 0.587, 0.114));
-                float3 rich = max(lerp(l.xxx, col, 1.45) * 1.25, 0);
+                // black point: the flat violet veil over all of space goes back to deep blue-black, bright nebulae stay
+                float3 bp = max(col - float3(0.10, 0.07, 0.17), 0) * float3(1.35, 1.3, 1.25) + float3(0.008, 0.010, 0.030);
+                float l = dot(bp, float3(0.299, 0.587, 0.114));
+                float3 rich = max(lerp(l.xxx, bp, 1.35) * 1.15, 0);
                 rich = rich / (1.0 + max(rich - 1.0, 0));   // soft shoulder so bright stars do not clip harshly
                 col = lerp(col, rich, sp);
             }
+            if (_NebK.x > 0.001) col = PaintNebula(col, dir);
         }
 
         if (near < 1e6)
