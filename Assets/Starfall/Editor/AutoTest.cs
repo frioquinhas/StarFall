@@ -201,8 +201,8 @@ namespace Starfall.EditorTools
                     // "gap 0.1" in the request: shots this far apart (frame sequences for animation checks)
                     double gap = double.TryParse(Arg(lines, "gap") ?? ".6", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gp) ? gp : .6;
                     if (now - phaseStart < gap) return;
-                    // ground shots: park the camera first and give the terrain LOD a few seconds to stream in
-                    if (shots[i].Target == "ground" && SessionState.GetInt("sf_at_posed", -1) != i)
+                    // ground and staged-scene (go:) shots: park the camera first (the look reads the air around the camera) and give the terrain LOD a few seconds to stream in
+                    if ((shots[i].Target == "ground" || shots[i].Target.StartsWith("go:")) && SessionState.GetInt("sf_at_posed", -1) != i)
                     {
                         try { Capture(id, shots[i], true); } catch (System.Exception e) { lock (log) log.AppendLine("[Pose] " + e.Message); }
                         SessionState.SetInt("sf_at_posed", i); phaseStart = now + 4.5; return;
@@ -232,6 +232,11 @@ namespace Starfall.EditorTools
                     var tr = GameObject.Find("AI traffic"); int k = s.Target[3] - '0', seen = 0; Transform hit = null;
                     if (tr) foreach (Transform ch in tr.transform) if (ch.name.Contains("(tráfego)") && seen++ == k) { hit = ch; break; }
                     pivot = hit ? hit.position : Vector3.zero; frame = hit ? hit.rotation : Quaternion.identity; break;
+                }
+                case var named when named.StartsWith("go:"):
+                {   // any scene object by name, e.g. go:AI_Bruto, framed with its own rotation, pivot 1 m above it
+                    var g = GameObject.Find(named.Substring(3));
+                    pivot = g ? g.transform.position + g.transform.up : Vector3.zero; frame = g ? g.transform.rotation : Quaternion.identity; break;
                 }
                 case "aiprop": pivot = aiProp ? aiProp.transform.position + aiProp.transform.up * 4 : Vector3.zero; frame = aiProp ? aiProp.transform.rotation : Quaternion.identity; break;
                 case "port": pivot = U.Port != null ? U.Port.Center + Vector3.up * 120 : Vector3.zero; break;
@@ -330,6 +335,36 @@ namespace Starfall.EditorTools
             lock (log) log.AppendLine($"[shot] {s.Name} target={s.Target} pos={pos}" + (s.Target == "ground" ? "  " + PlanetLod.DebugInfo() : ""));
         }
 
+        // "judge <shot> <concept ref>" lines: after the run, AutoTest/judge.ps1 (Gemini reviewer, key stays on this PC)
+        // compares out/<id>/<shot>.jpg with AutoTest/concept/<ref>.* and writes out/<id>/judge_<shot>.txt
+        static void StartJudges(string id)
+        {
+            var script = Path.Combine(Root, "judge.ps1"); if (!File.Exists(script)) return;
+            string[] req = null;
+            foreach (var f in Directory.GetFiles(Path.Combine(Root, "queue"), "*.txt"))
+            {
+                var l = File.ReadAllLines(f);
+                if (System.Array.Exists(l, x => x.Trim() == "id " + id)) { req = l; break; }
+            }
+            if (req == null) return;
+            var dir = Path.Combine(Root, "out", id);
+            foreach (var line in req)
+            {
+                var p = line.Trim().Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+                if (p.Length < 3 || p[0] != "judge") continue;
+                var shot = Path.Combine(dir, p[1] + ".jpg");
+                var refs = Directory.GetFiles(Path.Combine(Root, "concept"), p[2] + ".*");
+                if (!File.Exists(shot) || refs.Length == 0) { File.WriteAllText(Path.Combine(dir, "judge_" + p[1] + ".txt"), "missing shot or ref " + p[2]); continue; }
+                var outFile = Path.Combine(dir, "judge_" + p[1] + ".txt");
+                // powershell writes the file itself, so the answer survives the domain reload when play mode ends
+                string Q(string x) => "'" + x.Replace("'", "''") + "'";
+                var cmd = $"& {Q(script)} {Q(refs[0])} {Q(shot)} *>&1 | Out-File -Encoding utf8 {Q(outFile)}";
+                var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -Command \"{cmd}\"")
+                { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(Root) };
+                System.Diagnostics.Process.Start(psi);
+            }
+        }
+
         static void Finish(string id, string result)
         {
             pilotShip = null; Starfall.UI.GameInput.TestYaw = 0;
@@ -343,6 +378,7 @@ namespace Starfall.EditorTools
                 lock (log) File.WriteAllText(Path.Combine(dir, "log.txt"), $"result {result}\n{fps}\n{state}\nships {ShipNet.All.Count}\n\n{log}");
             }
             catch (System.Exception e) { Debug.LogException(e); }
+            try { StartJudges(id); } catch (System.Exception e) { Debug.LogException(e); }
             EditorPrefs.SetString("sf_at_done", id);
             try { File.Delete(Path.Combine(Root, "active.txt")); } catch { }
             SessionState.SetString("sf_at_id", "");
