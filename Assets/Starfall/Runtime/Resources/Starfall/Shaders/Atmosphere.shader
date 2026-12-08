@@ -105,7 +105,15 @@ Shader "Starfall/Atmosphere"
         float3 col = (beta * rayleigh + float3(1.0, 0.9, 0.75) * mie) * sum * (2.2 * _Intensity);
         float3 trans = exp(-odView);
         float alpha = dot(trans, float3(0.3333, 0.3333, 0.3334));
-        if (!sky) { col *= 0.45; alpha = lerp(1.0, alpha, 0.45); }   // moderate haze on ground: the look pass adds its own
+        if (!sky)
+        {
+            // moderate haze on the ground (the look pass adds its own); from space keep the surface crisp:
+            // continents and clouds must read through the air, only a thin blue veil and the bright limb
+            float outside = smoothstep(0.3, 1.2, length(o) - rp);
+            float k = lerp(0.45, 0.16, outside);
+            col *= k; alpha = lerp(1.0, alpha, lerp(0.45, 0.2, outside));
+            col = min(col, float3(0.35, 0.45, 0.6) * (1.0 + 2.0 * (1.0 - outside)));   // grazing paths must not turn the disc white
+        }
         if (sky)
         {
             // only rays that dip into the low, dense air glow; a camera high in the thin upper shell (ships in orbit)
