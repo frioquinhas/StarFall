@@ -413,7 +413,7 @@ namespace Starfall.Explore
             {
                 var rng = new Rng(Rng.Hash($"{seed}/{b.Planet.Index}/{cell}"));
                 float s0 = (cell.I + .5f) / nFine * 2 - 1, t0 = (cell.J + .5f) / nFine * 2 - 1;
-                float dist = Vector3.Distance(PoiGen.FaceDir(cell.Face, s0, t0) * R, ground);
+                float dist = Vector3.Distance(PoiGen.FaceDir(cell.Face, s0, t0) * ground.magnitude, ground);   // at the ground's height: on a 1 km mesa R itself is 1 km away
                 for (int ki = 0; ki < list.Count; ki++)
                 {
                     var k = list[ki];

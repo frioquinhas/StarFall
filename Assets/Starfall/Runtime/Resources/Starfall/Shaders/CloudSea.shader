@@ -73,7 +73,7 @@ Shader "Starfall/CloudSea"
         float big = Fbm(q / 2600.0, 3);
         float n = big * 0.7 + Fbm(q / 520.0, oct) * 0.3;
         // billowing tops: the layer is full near its base and only the thick parts of the noise reach the top
-        return saturate((n - 0.28 - h01 * 0.42) * 4.0) * saturate(h01 * 6.0);
+        return saturate((n - 0.3 - h01 * 0.45) * 2.2) * saturate(h01 * 6.0);
     }
 
     float4 Frag(Varyings i) : SV_Target
@@ -123,9 +123,9 @@ Shader "Starfall/CloudSea"
                 float3 up = p / r;
                 float dl = Density(p + sun * 160.0, saturate(h01 + dot(up, sun) * 160.0 / (Rt - Rb)), 1);
                 float sunUp = saturate(dot(up, sun) * 6.0 + 0.15);   // the planet shades the layer at night
-                float lit = exp(-dl * 2.4) * sunUp;
+                float lit = exp(-dl * 4.0) * sunUp;
                 float3 c = _SunCol.rgb * lit * phase * (0.55 + 0.45 * h01) + _Sky.rgb * (0.35 + 0.5 * h01);
-                float a = 1.0 - exp(-dens * ds / 45.0);
+                float a = 1.0 - exp(-dens * ds / 70.0);
                 col += trans * a * c;
                 trans *= 1.0 - a;
                 if (trans < 0.02) break;

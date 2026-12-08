@@ -1,4 +1,4 @@
-// Sea of clouds (concept frame h1): on rocky and exotic worlds a low cloud layer fills the valleys and the
+// Sea of clouds (concept frame h1): on exotic, lush and icy worlds a low cloud layer fills the valleys and the
 // mountain tops, mesas and spires stand out of it. The layer sits between two radii picked from the planet's own
 // land heights (its top at about the 55th percentile, so higher ground pokes through). Drawn by Starfall/CloudSea
 // from a small back-faced sphere that follows the camera; clients only, boots itself.
@@ -33,13 +33,13 @@ namespace Starfall.Explore
             c.mr.enabled = false;
         }
 
-        static bool Wants(PlanetType t) => t is PlanetType.Rochoso or PlanetType.Exotico;
+        static bool Wants(PlanetType t) => t is PlanetType.Exotico or PlanetType.Verdejante or PlanetType.Gelado;   // worlds with air (barren rock has none)
 
         /// <summary>Cloud layer of a world (base and top altitude in metres above its radius), or false if it has none.</summary>
         public static bool Layer(Body b, out float baseAlt, out float topAlt)
         {
             baseAlt = topAlt = 0;
-            if (b == null || b.Planet == null || !Wants(b.Planet.Type) || !PlanetTerrain.Has(b)) return false;
+            if (b == null || b.Planet == null || !Wants(b.Planet.Type) || !PlanetTerrain.Has(b) || !SystemGenerator.Types[b.Planet.Type].HasAtmo) return false;
             if (!layers.TryGetValue(b, out var l))
             {
                 var hs = new List<float>(1500); var rng = new Rng(Rng.Hash("mar-de-nuvens/" + b.Planet.Index));
@@ -72,7 +72,8 @@ namespace Starfall.Explore
             var cp = cam.transform.position;
             var b = U.Nearest(cp, out float alt);
             if (b == null || b.IsStar || alt > MaxAltitude || !Layer(b, out float lo, out float hi)) { mr.enabled = false; return; }
-            transform.SetPositionAndRotation(cp, Quaternion.identity); transform.localScale = Vector3.one * 20f;
+            // a big sphere around the main camera, so it also encloses the other cameras nearby (AutoTest shots, cutscenes)
+            transform.SetPositionAndRotation(cp, Quaternion.identity); transform.localScale = Vector3.one * 60000f;
             mr.enabled = true;
 
             if (sun == null && Time.time > sunSearchAt)
@@ -85,7 +86,7 @@ namespace Starfall.Explore
             var sunCol = sun ? sun.color * sun.intensity : new Color(4f, 3.8f, 3.5f);
             var T = SystemGenerator.Types[b.Planet.Type];
             var air = T.HasAtmo ? T.Atmo : new Color(.5f, .6f, .7f);
-            mat.SetVector("_SunDir", sunDir); mat.SetColor("_SunCol", sunCol * .8f);
+            mat.SetVector("_SunDir", sunDir); mat.SetColor("_SunCol", sunCol * .3f);   // ~ a white diffuse surface under the same sun
             mat.SetColor("_Sky", Color.Lerp(air, Color.white, .35f) * .55f);
             mat.SetVector("_Centre", b.Center - cp);
             mat.SetVector("_Radii", new Vector4(b.Radius + lo, b.Radius + hi, 15000f, 45000f));
