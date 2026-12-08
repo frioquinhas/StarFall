@@ -19,6 +19,12 @@ namespace Starfall.UI
         readonly List<Text> markers = new();
         float toastUntil;
 
+        // concept-frame HUD: compass tape (top centre) and the tracked mission (top right)
+        RectTransform compass; readonly List<Text> compassMarks = new(); Text missionTitle, missionObj; GameObject missionPanel;
+        static string missionT, missionO;
+        static readonly string[] Cardinals = { "N", "NE", "E", "SE", "S", "SO", "O", "NO" };
+        public static void SetMission(string title, string objective) { missionT = title; missionO = objective; }
+
         public static void Toast(string msg) { if (!instance) return; instance.toastText.text = msg; instance.toastUntil = Time.time + 3f; }
 
         void Awake()
@@ -84,12 +90,21 @@ namespace Starfall.UI
             crosshair = UiKit.Label(hud.transform, "+", 40, UiKit.Brass2, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), new Vector2(.5f, .5f), Vector2.zero, new Vector2(60, 60), FontStyle.Bold);
             crosshair.enabled = false;
             toastText = UiKit.Label(hud.transform, "", 22, UiKit.Brass2, TextAnchor.MiddleCenter, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -170), new Vector2(1100, 40));
-            playersText = UiKit.Label(hud.transform, "", 16, UiKit.Ink, TextAnchor.UpperRight, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-170, -70), new Vector2(300, 200));
+            playersText = UiKit.Label(hud.transform, "", 16, UiKit.Ink, TextAnchor.UpperRight, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-170, -150), new Vector2(300, 200));
             help = UiKit.Panel(hud.transform, "Ajuda", new Vector2(0, 0), new Vector2(0, 0), new Vector2(20, 20), new Vector2(380, 330)).gameObject;
             UiKit.Label(help.transform,
                 "<b>A pé</b>\nWASD andar · Shift correr · Espaço saltar (Shift+Espaço salto longo)\nRato olhar · Roda afastar a câmara\nF leme, canhão ou bote mais próximo\nFora do convés: jetpack WASD, Espaço/Ctrl sobe/desce\n\n" +
                 "<b>Ao leme</b>\nW/S impulso · A/D lateral · Espaço/Ctrl subir/descer\nRato ou setas picar e guinar · Q/E rolar\nShift pós-combustão · J cruzeiro · X assistência\nClique canhões de proa · Z/C bordadas\nF largar o leme (no bote: atracar)\n\n<b>Ao canhão</b>\nRato apontar · Clique disparar · F largar\n\nH esconder ajuda · Esc pausa",
                 15, UiKit.Ink, TextAnchor.UpperLeft, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(-24, -20)).supportRichText = true;
+            compass = UiKit.Panel(hud.transform, "Bússola", new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -26), new Vector2(560, 34), new Color(.05f, .04f, .08f, .45f)).rectTransform;
+            for (int i = 0; i < 8; i++)
+                compassMarks.Add(UiKit.Label(compass, Cardinals[i], i % 2 == 0 ? 22 : 15, i == 0 ? new Color(1f, .55f, .35f) : UiKit.Brass2, TextAnchor.MiddleCenter, new Vector2(.5f, .5f), new Vector2(.5f, .5f), Vector2.zero, new Vector2(60, 30), i % 2 == 0 ? FontStyle.Bold : FontStyle.Normal));
+            UiKit.Label(compass, "▾", 16, UiKit.Teal, TextAnchor.MiddleCenter, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, -2), new Vector2(30, 18));
+            var mp = UiKit.Panel(hud.transform, "Missão", new Vector2(1, 1), new Vector2(1, 1), new Vector2(-20, -20), new Vector2(430, 86), new Color(.05f, .04f, .08f, .5f));
+            missionPanel = mp.gameObject;
+            UiKit.Label(mp.transform, "◆ Missão atual", 15, UiKit.Teal, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, -8), new Vector2(400, 22), FontStyle.Bold);
+            missionTitle = UiKit.Label(mp.transform, "", 20, UiKit.Brass2, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, -30), new Vector2(400, 26), FontStyle.Bold);
+            missionObj = UiKit.Label(mp.transform, "", 15, UiKit.Ink, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, -56), new Vector2(400, 24));
             UiKit.Panel(hud.transform, "Mira", new Vector2(.5f, .5f), new Vector2(.5f, .5f), Vector2.zero, new Vector2(4, 4), UiKit.Brass2);
         }
 
@@ -134,11 +149,46 @@ namespace Starfall.UI
             if (me.Health < PirateNet.MaxHealth - .5f) status += $"\nVida {Mathf.CeilToInt(me.Health)}/{Mathf.RoundToInt(PirateNet.MaxHealth)}";
             if (me.Heat > 0) status += $"  <color=#ff7a3a><b>CALOR {Mathf.RoundToInt(Mathf.Min(me.Heat, 2f) * 50)}%</b> · afasta-te da estrela!</color>";
             statusText.text = status; statusText.supportRichText = true;
-            promptText.text = me.Prompt();
+            promptText.text = KeyCap(me.Prompt()); promptText.supportRichText = true;
             if (crosshair) crosshair.enabled = me.Mode == PirateMode.Cannon;
             int n = PirateNet.All.Count;
             playersText.text = $"{n} pirata{(n == 1 ? "" : "s")} neste sistema";
             UpdateMarkers(me);
+            UpdateCompass(me);
+            missionPanel.SetActive(!string.IsNullOrEmpty(missionT));
+            if (missionPanel.activeSelf) { missionTitle.text = missionT; missionObj.text = missionO; }
+        }
+
+        // "F — pegar no leme" -> a brass key badge, like the concept frames' "Hold X to Board"
+        static string KeyCap(string p)
+        {
+            if (string.IsNullOrEmpty(p)) return p;
+            int i = p.IndexOf(" — ");
+            if (i <= 0 || i > 8) return p;
+            return $"<b><color=#ffd68a>[ {p.Substring(0, i)} ]</color></b>  {p.Substring(i + 3)}";
+        }
+
+        void UpdateCompass(PirateNet me)
+        {
+            var cam = Camera.main; var U = Universe.Instance; if (!cam) return;
+            // local frame: on or near a planet, up = away from its centre and north = towards its spin axis; in open space,
+            // the system's own up/forward
+            Vector3 up = Vector3.up, north = Vector3.forward;
+            if (U && U.Ready)
+            {
+                var b = U.Nearest(cam.transform.position, out float d);
+                if (b != null && !b.IsStar && d < b.Radius * 2f) { up = (cam.transform.position - b.Center).normalized; north = b.T.up; }
+            }
+            north = Vector3.ProjectOnPlane(north, up); if (north.sqrMagnitude < 1e-4f) north = Vector3.ProjectOnPlane(Vector3.forward, up);
+            var fwd = Vector3.ProjectOnPlane(cam.transform.forward, up); if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.ProjectOnPlane(cam.transform.up, up);
+            float heading = Vector3.SignedAngle(north, fwd, up);
+            for (int i = 0; i < 8; i++)
+            {
+                float delta = Mathf.DeltaAngle(heading, i * 45f);
+                var t = compassMarks[i]; t.enabled = Mathf.Abs(delta) < 62f;
+                t.rectTransform.anchoredPosition = new Vector2(delta * 4.3f, 0);
+                var c = t.color; c.a = 1 - Mathf.Clamp01((Mathf.Abs(delta) - 40f) / 22f); t.color = c;
+            }
         }
 
         static string Km(float m) => m > 9999 ? $"{m / 1000:0.0} km" : $"{Mathf.Max(0, m):0} m";
