@@ -13,7 +13,7 @@ namespace Starfall.Flight
 {
     public sealed class FlightAudio : MonoBehaviour
     {
-        public static float MasterVolume = 1f, MusicVolume = .32f;
+        public static float MasterVolume = .7f, MusicVolume = .32f;
 
         SynthBank bank;
         AudioSource rumble, roar, sail, spool, wind, shimmer, oneShot;
@@ -87,17 +87,17 @@ namespace Starfall.Flight
             {
                 var d = ship.Drive; float th = Mathf.Abs(ship.ThrustLevel); float sp = ship.Speed;
                 bool travel = d.Phase == JumpPhase.Travel;
-                vRumble = ship.Disabled ? .05f : .25f + th * .45f + (travel ? .3f : 0);
+                vRumble = ship.Disabled ? .03f : .07f + th * .2f + (travel ? .15f : 0);
                 pRumble = travel ? .55f : .75f + th * .35f + (d.Tier == DriveTier.Impulso ? .15f : 0);
-                vRoar = d.Tier == DriveTier.Impulso ? th * .75f : travel ? .5f : 0; pRoar = .9f + th * .25f;
-                vSail = d.SailOpen * .55f;
+                vRoar = d.Tier == DriveTier.Impulso ? th * .3f : travel ? .25f : 0; pRoar = .9f + th * .25f;
+                vSail = d.SailOpen * .3f;
                 vSpool = d.Phase == JumpPhase.Spool ? .35f + d.Spool * .45f : 0; pSpool = .5f + d.Spool * d.Spool * 2.2f;
                 float app = travel ? 1 : Mathf.Clamp01(FlightFx.ApparentSpeed(sp) / 900f);
-                vWind = app * .5f; pWind = .8f + app * .6f;
+                vWind = app * .25f; pWind = .8f + app * .6f;
                 // re-entry: a deep roaring rush and the hull groaning
                 float re = FlightFx.Reentry;
-                vWind = Mathf.Max(vWind, re * .9f); pWind = Mathf.Lerp(pWind, .55f, re);
-                vRoar = Mathf.Max(vRoar, re * .6f); vRumble += re * .25f;
+                vWind = Mathf.Max(vWind, re * .5f); pWind = Mathf.Lerp(pWind, .55f, re);
+                vRoar = Mathf.Max(vRoar, re * .3f); vRumble += re * .1f;
             }
             Set(rumble, bank.Rumble, vRumble, pRumble, k);
             Set(roar, bank.Roar, vRoar, pRoar, k);
@@ -130,7 +130,7 @@ namespace Starfall.Flight
                     shipSources[s] = a;
                 }
                 float th = Mathf.Abs(s.ThrustLevel);
-                a.volume = (s.Docked || s.Disabled ? .02f : .12f + th * .5f) * MasterVolume;
+                a.volume = (s.Docked || s.Disabled ? .01f : .04f + th * .18f) * MasterVolume;
                 a.pitch = .7f + th * .4f + (s.Drive.Phase == JumpPhase.Spool ? s.Drive.Spool : 0);
             }
             // forget despawned ships
