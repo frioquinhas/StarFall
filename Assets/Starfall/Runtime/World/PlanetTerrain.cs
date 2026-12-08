@@ -78,6 +78,14 @@ namespace Starfall.World
             // .5 m above the water, the seabed 1 m below it) gives every LOD the same sign on each side of the shore.
             // The bank is a smooth ~50 m ramp (not a step), so the waterline curves through triangles instead of stair-stepping
             // along the grid.
+            // the coast itself wiggles: near the waterline, fine noise (coves ~1 km, ripples ~150 m) moves the shoreline so
+            // it never runs as a straight line across a flat mesh triangle
+            float nearCoast = 1 - Mathf.Clamp01(Mathf.Abs(h - g.Sea) / 4e-3f);
+            if (nearCoast > 0)
+            {
+                float kc1 = g.R / 900f, kc2 = g.R / 150f;
+                h += (g.D.Fbm(d.x * kc1 + 11.3f, d.y * kc1, d.z * kc1, 3) * 1.6e-3f + g.N2.Fbm(d.x * kc2, d.y * kc2 + 5.7f, d.z * kc2, 2) * 5e-4f) * nearCoast;
+            }
             float bank = Mathf.Clamp01((h - g.Sea) / 5e-4f * .5f + .5f); bank = bank * bank * (3 - 2 * bank);
             if (h < g.Sea) return g.R + Mathf.Lerp(-1f, .5f, bank) - Mathf.Min(59f, (g.Sea - h) * 3000f);
             float land = Mathf.Max(0, h - g.Sea) / Mathf.Max(.05f, 1 - g.Sea);
@@ -97,7 +105,9 @@ namespace Starfall.World
             float spN = g.N.Fbm(d.x * k1 * 1.1f + 3.3f, d.y * k1 * 1.1f, d.z * k1 * 1.1f, 2);
             hills += Mathf.Pow(Mathf.Max(0, spN - .3f) / .4f, 3f) * inland * g.Relief * .5f;
             float detail = g.D.Fbm(d.x * k1, d.y * k1, d.z * k1, 4) * 14f + g.D.Fbm(d.x * k2, d.y * k2, d.z * k2, 3) * 2.2f;
-            return g.R + Mathf.Lerp(-1f, .5f, bank) + hills + detail * shore;
+            // dunes: the dry beach climbs a few metres within ~100 m of the water instead of staying a flat sheet at +.5 m
+            float dune = Mathf.Clamp01(land * 150f); dune = dune * dune * (3 - 2 * dune);
+            return g.R + Mathf.Lerp(-1f, .5f, bank) + dune * 3f + hills + detail * shore;
         }
 
         /// <summary>Ground colour (0..1 linear-ish sRGB values as the planet texture uses), smoothness and lava glow
