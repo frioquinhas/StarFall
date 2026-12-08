@@ -460,6 +460,11 @@ namespace Starfall.Explore
             int n = shaftSpots.Count; var U = Universe.Instance; if (n == 0 || U == null || U.Star == null) { if (shaftRoot) shaftRoot.gameObject.SetActive(false); return; }
             var sunLocal = U.SunwardLocal(body);
             float elev = Vector3.Dot(builtAt.normalized, sunLocal), day = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.02f, .3f, elev));
+            // only for a camera down among the trees: from the air or orbit the beams would poke out of the planet
+            var camT = Camera.main ? Camera.main.transform : null;
+            float camNear = 1;
+            if (camT) { float cd = Vector3.Distance(body.T.InverseTransformPoint(camT.position), builtAt); camNear = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(150f, 400f, cd)); }
+            day *= camNear;
             if (shaftRoot) shaftRoot.gameObject.SetActive(day > .01f);
             if (day <= .01f) return;
             if (!shaftMesh)
