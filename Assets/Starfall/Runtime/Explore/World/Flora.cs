@@ -64,6 +64,9 @@ namespace Starfall.Explore
                     K(Flowers(2), ExploreArt.Foliage(Color.white, ExploreArt.Leaf.Flower, new Color(1f, .85f, .3f)), .015f, .6f, 1.1f, 60, 0, true, 0);
                     K(Mushroom(2), stalkMat, .004f, .25f, .6f, 60, 0, false, .05f, ExploreArt.Plain(new Color(.8f, .12f, .08f), .45f));
                     K(Grass(1), Leaf(new Color(.38f, .6f, .2f)), .5f, .5f, 1.2f, 60, 0, true);
+                    // concept-art accents (Gemini review vs g5): a few crimson broadleaves and tufts of golden grass
+                    KL(BroadTree(5, false), BroadTree(5, true), 110, warmBark, .0012f, 7f, 13f, 450, .05f, ExploreArt.Foliage(new Color(.78f, .24f, .14f), ExploreArt.Leaf.Cluster));
+                    K(Grass(5), Leaf(new Color(.74f, .62f, .26f)), .22f, .5f, 1.3f, 60, 0, true);
                     K(Bulbs(), ExploreArt.Glowing(new Color(1f, .9f, .5f), new Color(1f, .8f, .3f), 1.2f), .004f, .4f, .9f, 110);
                     break;
                 }
@@ -77,6 +80,8 @@ namespace Starfall.Explore
                     K(Flowers(4), ExploreArt.Foliage(Color.white, ExploreArt.Leaf.Flower, new Color(1f, .9f, .4f)), .01f, .6f, 1.1f, 60, 0, true, 0);
                     K(Mushroom(2), stalkMat, .003f, .25f, .6f, 60, 0, false, .05f, ExploreArt.Plain(new Color(.8f, .12f, .08f), .45f));
                     K(Grass(2), Leaf(new Color(.36f, .6f, .26f)), .45f, .6f, 1.4f, 60, 0, true);
+                    KL(BroadTree(6, false), BroadTree(6, true), 110, warmBark, .0009f, 7f, 12f, 420, .05f, ExploreArt.Foliage(new Color(.8f, .3f, .16f), ExploreArt.Leaf.Cluster));
+                    K(Grass(6), Leaf(new Color(.72f, .62f, .28f)), .18f, .5f, 1.3f, 60, 0, true);
                     break;
                 case PlanetType.Exotico:
                     K(Mushroom(1), stalkMat, .003f, 4f, 11f, 420, .08f, false, .1f, ExploreArt.Glowing(new Color(.75f, .45f, .9f), new Color(.6f, .3f, 1f), .35f));

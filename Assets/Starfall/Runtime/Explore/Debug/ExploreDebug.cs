@@ -62,7 +62,10 @@ namespace Starfall.Explore
                     float dist = p.Length > 2 ? float.Parse(p[2], System.Globalization.CultureInfo.InvariantCulture) : 20;
                     body = U.Bodies.Find(b => b.Planet != null && b.Planet.Index == U.Sys.HomePlanet);
                     if (body == null || !CreatureGen.Landable(body.Planet)) body = U.Bodies.Find(b => b.Planet != null && CreatureGen.Landable(b.Planet));
-                    if (p.Length > 3)   // optional planet type, e.g. "land Ruinas 30 Verdejante"
+                    // optional "sol=0.2": pick the POI whose sun height (dot with the sun) is closest to it, e.g. golden hour
+                    float wantSun = 2;
+                    foreach (var tok in p) if (tok.StartsWith("sol=")) wantSun = float.Parse(tok.Substring(4), System.Globalization.CultureInfo.InvariantCulture);
+                    if (p.Length > 3 && !p[3].Contains("="))   // optional planet type, e.g. "land Ruinas 30 Verdejante"
                     {
                         var want = (PlanetType)System.Enum.Parse(typeof(PlanetType), p[3]);
                         var typed = U.Bodies.Find(b => b.Planet != null && b.Planet.Type == want && CreatureGen.Landable(b.Planet));
@@ -70,11 +73,11 @@ namespace Starfall.Explore
                     }
                     PoiCache.Reset(U.Sys.Seed);
                     // the most sunlit POI of that type, so screenshots are taken in daylight
-                    int n = PoiGen.CellsPerFace(body.Radius); Poi best = null; float bestSun = -2;
+                    int n = PoiGen.CellsPerFace(body.Radius); Poi best = null; float bestSun = -10;
                     var star = U.Star; var sun = star != null ? body.T.InverseTransformDirection(star.Center - body.Center).normalized : Vector3.up;
                     for (int f = 0; f < 6; f++) for (int i = 0; i < n; i++) for (int j = 0; j < n; j++)
                         foreach (var poi in PoiCache.Cell(body, new CellKey(f, i, j)))
-                            if (poi.Type == type) { float d = Vector3.Dot(poi.Dir, sun); if (d > bestSun) { bestSun = d; best = poi; } }
+                            if (poi.Type == type) { float d = -Mathf.Abs(Vector3.Dot(poi.Dir, sun) - wantSun); if (d > bestSun) { bestSun = d; best = poi; } }
                     if (best == null) { Debug.LogWarning("[Starfall] Explore test: no POI of type " + type); return; }
                     var centre = SurfaceQuery.PoiPoint(body, best, Vector3.zero);
                     var stand = SurfaceQuery.PoiPoint(body, best, new Vector3(0, 0, -dist));
@@ -82,7 +85,7 @@ namespace Starfall.Explore
                     var w = body.T.TransformPoint(stand + stand.normalized * .05f);
                     me.Teleport(w, target - w);
                     var rig = CameraRig.Instance; if (rig) { rig.Yaw = 0; rig.Pitch = 8; }
-                    Debug.Log($"[Starfall] Explore test: landed by {best.Name} ({type}) on {body.Name}");
+                    Debug.Log($"[Starfall] Explore test: landed by {best.Name} ({type}) on {body.Name}, sun height {Vector3.Dot(best.Dir, sun):0.00}");
                     break;
                 }
                 case "sea":   // stand at the water's edge on the home world's day side, facing out to sea
