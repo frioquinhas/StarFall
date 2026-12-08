@@ -131,8 +131,8 @@ namespace Starfall.World
                 if (!ice)
                 {
                     float land = Mathf.Max(0, h - g.Sea) / Mathf.Max(.05f, 1 - g.Sea);
-                    // the coast is very flat (h changes ~.01 per km), so a ~40 m beach is a land band of ~.001
-                    float beach = 1 - Smooth01(Mathf.InverseLerp(.0003f, .0016f, land + v * .002f));
+                    // the coast is very flat: forest-meshy3 still showed sand 150 m inland at a band of .0016, so keep it very thin
+                    float beach = 1 - Smooth01(Mathf.InverseLerp(.00004f, .0003f, land + v * .0004f));
                     switch (g.Type)
                     {
                         case PlanetType.Verdejante: case PlanetType.Oceanico:
