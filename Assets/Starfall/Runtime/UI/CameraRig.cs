@@ -75,7 +75,7 @@ namespace Starfall.UI
                     go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
                     var rs = go.GetComponentsInChildren<Renderer>();
                     var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
-                    var eye = new Vector3(b.center.x, b.min.y + b.size.y * .6f, b.min.z + b.size.z * .32f);
+                    var eye = new Vector3(b.center.x, b.min.y + b.size.y * .74f, b.min.z + b.size.z * .18f);   // high and back: the console sits in the lower part of the view
                     go.transform.SetParent(transform, false);
                     go.transform.localPosition = -eye; go.transform.localRotation = Quaternion.identity;
                     foreach (var r in rs) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
