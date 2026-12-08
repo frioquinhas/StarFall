@@ -266,7 +266,10 @@ namespace Starfall.EditorTools
                     var g = GameObject.Find(named.Substring(3));
                     pivot = g ? g.transform.position + g.transform.up : Vector3.zero; frame = g ? g.transform.rotation : Quaternion.identity; break;
                 }
-                case "cam": pivot = cam.transform.position + cam.transform.forward * dist; frame = cam.transform.rotation; break;   // keep the game camera's own view (cockpit)
+                case "cam":
+                    pivot = cam.transform.position + cam.transform.forward * dist; frame = cam.transform.rotation;
+                    lock (log) log.AppendLine($"[cam] rig {(rig ? rig.CurrentMode + " cockpit " + rig.Cockpit + " enabled " + rig.enabled : "none")} pirate {(me ? me.Mode.ToString() : "-")} cockpitModel {(cam.transform.Find("Cockpit (1ª pessoa)") is Transform ct ? ct.gameObject.activeSelf.ToString() : "missing")}");
+                    break;   // keep the game camera's own view (cockpit)
                 case "aiprop": pivot = aiProp ? aiProp.transform.position + aiProp.transform.up * 4 : Vector3.zero; frame = aiProp ? aiProp.transform.rotation : Quaternion.identity; break;
                 case "port": pivot = U.Port != null ? U.Port.Center + Vector3.up * 120 : Vector3.zero; break;
                 case "star": pivot = U.Star != null ? U.Star.Center : Vector3.zero; break;
