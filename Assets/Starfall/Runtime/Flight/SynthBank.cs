@@ -67,18 +67,18 @@ namespace Starfall.Flight
             var rnd = new System.Random(1234);
             float N() => (float)(rnd.NextDouble() * 2 - 1);
 
-            // engine rumble: brown noise + a deep detuned growl, slow throb
+            // engine: a soft, deep hum and a warm low rush, slowly breathing (no buzzy saws, no fast throb)
             {
-                int len = Rate * 4, fade = Rate / 2; var b = new float[len + fade]; var lp = new Lp(); var lp2 = new Lp(); float brown = 0;
+                int len = Rate * 8, fade = Rate; var b = new float[len + fade]; var lp = new Lp(); var lp2 = new Lp(); float brown = 0;
                 for (int i = 0; i < b.Length; i++)
                 {
                     float t = i / (float)Rate;
                     brown = Mathf.Clamp(brown + N() * .02f, -1, 1) * .998f;
-                    float growl = Saw(t * 38f) + Saw(t * 38.6f) * .8f + Saw(t * 57f) * .3f;
-                    float throb = .75f + .25f * Mathf.Sin(t * Mathf.PI * 2 * 3f);   // 3 Hz, whole cycles in 4 s
-                    b[i] = lp.Run(brown * 3f, A(160)) + lp2.Run(growl, A(110)) * .5f * throb;
+                    float hum = Mathf.Sin(t * Mathf.PI * 2 * 46f) + Mathf.Sin(t * Mathf.PI * 2 * 46.5f) * .7f + Mathf.Sin(t * Mathf.PI * 2 * 92f) * .25f;
+                    float breathe = .8f + .2f * Mathf.Sin(t * Mathf.PI * 2 * .25f);   // 0.25 Hz, whole cycles in 8 s
+                    b[i] = lp.Run(lp2.Run(brown * 3f, A(220)), A(140)) + hum * .22f * breathe;
                 }
-                Normalize(b, .9f); o.Add(new Raw { Name = "rumble", Data = Loop(b, fade) });
+                Normalize(b, .8f); o.Add(new Raw { Name = "rumble", Data = Loop(b, fade) });
             }
             // boost roar: torn pink noise through a resonant band, crackle
             {
@@ -88,8 +88,7 @@ namespace Starfall.Flight
                     float t = i / (float)Rate;
                     float n = lp.Run(N(), .5f);
                     float sweep = 520 + 160 * Mathf.Sin(t * Mathf.PI * 2 * (2f / 3f) * 1);
-                    float crack = rnd.NextDouble() < .0008 ? N() * 6 : 0;
-                    b[i] = f1.Band(n, sweep, .35f) * 1.2f + f2.Band(n, 1400, .5f) * .4f + crack * .2f;
+                    b[i] = f1.Band(n, sweep * .7f, .45f) * 1.2f + f2.Band(n, 900, .6f) * .2f;   // a smooth rush, no crackle
                 }
                 Normalize(b, .8f); o.Add(new Raw { Name = "roar", Data = Loop(b, fade) });
             }
