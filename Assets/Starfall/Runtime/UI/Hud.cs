@@ -24,6 +24,14 @@ namespace Starfall.UI
         static string missionT, missionO;
         static readonly string[] Cardinals = { "N", "NE", "E", "SE", "S", "SO", "O", "NO" };
         public static void SetMission(string title, string objective) { missionT = title; missionO = objective; }
+        // NPC speech: name + line in a panel low on screen for a few seconds
+        GameObject sayPanel; Text sayName, sayLine; float sayUntil;
+        public static void Say(string who, string line)
+        {
+            if (!instance || !instance.sayPanel) return;
+            instance.sayName.text = who; instance.sayLine.text = line;
+            instance.sayUntil = Time.time + 4f + line.Length * .04f;
+        }
 
         public static void Toast(string msg) { if (!instance) return; instance.toastText.text = msg; instance.toastUntil = Time.time + 3f; }
 
@@ -105,6 +113,12 @@ namespace Starfall.UI
             UiKit.Label(mp.transform, "◆ Missão atual", 15, UiKit.Teal, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, -8), new Vector2(400, 22), FontStyle.Bold);
             missionTitle = UiKit.Label(mp.transform, "", 20, UiKit.Brass2, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, -30), new Vector2(400, 26), FontStyle.Bold);
             missionObj = UiKit.Label(mp.transform, "", 15, UiKit.Ink, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, -56), new Vector2(400, 24));
+            var sp = UiKit.Panel(hud.transform, "Fala", new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 150), new Vector2(780, 120), new Color(.05f, .04f, .08f, .62f));
+            sayPanel = sp.gameObject;
+            sayName = UiKit.Label(sp.transform, "", 19, UiKit.Teal, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(18, -10), new Vector2(740, 24), FontStyle.Bold);
+            sayLine = UiKit.Label(sp.transform, "", 17, UiKit.Ink, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(18, -38), new Vector2(744, 76));
+            sayLine.supportRichText = true;
+            sayPanel.SetActive(false);
             UiKit.Panel(hud.transform, "Mira", new Vector2(.5f, .5f), new Vector2(.5f, .5f), Vector2.zero, new Vector2(4, 4), UiKit.Brass2);
         }
 
@@ -149,7 +163,9 @@ namespace Starfall.UI
             if (me.Health < PirateNet.MaxHealth - .5f) status += $"\nVida {Mathf.CeilToInt(me.Health)}/{Mathf.RoundToInt(PirateNet.MaxHealth)}";
             if (me.Heat > 0) status += $"  <color=#ff7a3a><b>CALOR {Mathf.RoundToInt(Mathf.Min(me.Heat, 2f) * 50)}%</b> · afasta-te da estrela!</color>";
             statusText.text = status; statusText.supportRichText = true;
-            promptText.text = KeyCap(me.Prompt()); promptText.supportRichText = true;
+            var pr = me.Prompt(); if (string.IsNullOrEmpty(pr)) pr = Starfall.Gameplay.Speech.PortNpcs.Prompt;
+            promptText.text = KeyCap(pr);
+            sayPanel.SetActive(Time.time < sayUntil); promptText.supportRichText = true;
             if (crosshair) crosshair.enabled = me.Mode == PirateMode.Cannon;
             int n = PirateNet.All.Count;
             playersText.text = $"{n} pirata{(n == 1 ? "" : "s")} neste sistema";
