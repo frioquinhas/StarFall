@@ -87,6 +87,14 @@ namespace Starfall.World
             float k1 = g.R / 420f, k2 = g.R / 70f;
             float ridge = 1 - Mathf.Abs(g.D.Fbm(d.x * k1 * .35f, d.y * k1 * .35f, d.z * k1 * .35f, 4));
             hills += ridge * ridge * Mathf.Clamp01(land * 2.5f - .3f) * g.Relief * .45f;
+            // inland drama (concept art: mesas, cliffs and rock spires): steep-sided plateaus a few km across, and rare
+            // needle spires ~400 m wide rising up to half the relief, both kept off the coast
+            float inland = Mathf.Clamp01(land * 4f - .4f);
+            float mesaN = g.N2.Fbm(d.x * k1 * .12f + 7.1f, d.y * k1 * .12f, d.z * k1 * .12f, 3);
+            float mesa = Mathf.Clamp01((mesaN - .18f) / .04f); mesa = mesa * mesa * (3 - 2 * mesa);
+            hills += mesa * inland * g.Relief * .3f;
+            float spN = 1 - Mathf.Abs(g.N.Fbm(d.x * k1 * 1.1f + 3.3f, d.y * k1 * 1.1f, d.z * k1 * 1.1f, 3));
+            hills += Mathf.Pow(Mathf.Max(0, spN - .86f) / .14f, 2.5f) * inland * g.Relief * .5f;
             float detail = g.D.Fbm(d.x * k1, d.y * k1, d.z * k1, 4) * 14f + g.D.Fbm(d.x * k2, d.y * k2, d.z * k2, 3) * 2.2f;
             return g.R + Mathf.Lerp(-1f, .5f, bank) + hills + detail * shore;
         }
