@@ -161,6 +161,13 @@ namespace Starfall.World
 
             // the hanging rock: flat top, long jagged underside
             float R = L.RockRadius; var n = new Noise(new Rng((uint)L.Name.GetHashCode() + 5u));
+            // AI-made seamless cobblestone (Resources StarfallArt/Ground/Meshy_pedra_porto) on the plaza, ~5 m per tile
+            var cob = Resources.Load<Texture2D>("StarfallArt/Ground/Meshy_pedra_porto");
+            if (cob)
+            {
+                plaza.SetTexture("_BaseColorMap", cob); plaza.SetColor("_BaseColor", new Color(.95f, .92f, .88f));
+                float tile = R * 1.8f / 5f; plaza.SetTextureScale("_BaseColorMap", new Vector2(tile, tile));
+            }
             var rb = new MeshBuilder();
             rb.Grid(64, 40, (u, v) =>
             {
