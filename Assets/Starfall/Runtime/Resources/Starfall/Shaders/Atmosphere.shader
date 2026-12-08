@@ -111,7 +111,7 @@ Shader "Starfall/Atmosphere"
             // continents and clouds must read through the air, only a thin blue veil and the bright limb
             float outside = smoothstep(0.3, 1.2, length(o) - rp);
             float k = lerp(0.45, 0.16, outside);
-            col *= k; alpha = lerp(1.0, alpha, lerp(0.45, 0.2, outside));
+            col *= k; alpha = lerp(1.0, alpha, lerp(0.3, 0.2, outside));   // Gemini (relief1): the near and middle ground were washed out
             col = min(col, float3(0.35, 0.45, 0.6) * (1.0 + 2.0 * (1.0 - outside)));   // grazing paths must not turn the disc white
             // aerial perspective near the ground: distant hills, forest and sea fade into the colour of the horizon sky,
             // which is golden when the sun is low (sunlight reaching the camera after a long slant path loses its blue)
@@ -119,7 +119,7 @@ Shader "Starfall/Atmosphere"
             float hc = saturate(rc - rp), muc = dot(pc / rc, sun);
             float3 tsunC = exp(-beta * (0.45 * exp(-hc * 5.0) / (max(muc, 0.0) + 0.08)));
             float3 horizon = 1.1 * 2.2 * _Intensity * tsunC * (1.0 - exp(-beta)) * saturate(muc * 8.0 + 0.3);
-            float fog = (1.0 - exp(-(t1 - t0) * Hs / 9000.0)) * 0.45 * (1.0 - outside);
+            float fog = (1.0 - exp(-(t1 - t0) * Hs / 22000.0)) * 0.4 * (1.0 - outside);   // clear for a few km, haze on the far hills
             col = col * (1.0 - fog) + horizon * fog; alpha *= 1.0 - fog;
         }
         if (sky)
