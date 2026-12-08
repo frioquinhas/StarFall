@@ -119,6 +119,32 @@ namespace Starfall.Explore
                     Debug.Log($"[Starfall] Explore test: at the shore on {body.Name}");
                     break;
                 }
+                case "nuvens":   // stand on a peak above the sea of clouds, low sun ahead ("nuvens [sun height]", default 0.25)
+                {
+                    float wantUp = p.Length > 1 ? float.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture) : .25f;
+                    body = null; float cTop = 0;
+                    foreach (var cb in U.Bodies) if (CloudSea.Layer(cb, out _, out float top)) { body = cb; cTop = top; break; }
+                    if (body == null) { Debug.LogWarning("[Starfall] Explore test: no world with a sea of clouds"); return; }
+                    var sunN = U.SunwardLocal(body); var rngC = new Starfall.Core.Rng(77); Vector3 peak = Vector3.zero; float bestC = 9;
+                    for (int k = 0; k < 30000; k++)
+                    {
+                        var dc = new Vector3(rngC.Range(-1f, 1f), rngC.Range(-1f, 1f), rngC.Range(-1f, 1f));
+                        if (dc.sqrMagnitude < .01f || dc.sqrMagnitude > 1) continue;
+                        dc.Normalize();
+                        float score = Mathf.Abs(Vector3.Dot(dc, sunN) - wantUp); if (score >= bestC) continue;
+                        float hc = PlanetTerrain.Height(body, dc) - body.Radius;
+                        if (hc > cTop + 40 && hc < cTop + 400) { bestC = score; peak = dc; }
+                    }
+                    if (peak == Vector3.zero) { Debug.LogWarning("[Starfall] Explore test: no peak above the clouds"); return; }
+                    var standC = peak * (PlanetTerrain.Height(body, peak) + .1f);
+                    var wc = body.T.TransformPoint(standC);
+                    var flat = Vector3.ProjectOnPlane(sunN, peak).normalized; if (flat.sqrMagnitude < .5f) flat = Vector3.Cross(peak, Vector3.up).normalized;
+                    target = body.T.TransformPoint(standC + flat * 200f);
+                    me.Teleport(wc, target - wc);
+                    var rigC = CameraRig.Instance; if (rigC) { rigC.Yaw = 0; rigC.Pitch = 4; }
+                    Debug.Log($"[Starfall] Explore test: on a peak above the clouds of {body.Name} (top {cTop:0} m, ground {PlanetTerrain.Height(body, peak) - body.Radius:0} m, sun height {Vector3.Dot(peak, sunN):0.00})");
+                    break;
+                }
                 case "give":
                 {
                     var t = (BlasterType)System.Enum.Parse(typeof(BlasterType), p[1]); var r = (Rarity)System.Enum.Parse(typeof(Rarity), p[2]);
