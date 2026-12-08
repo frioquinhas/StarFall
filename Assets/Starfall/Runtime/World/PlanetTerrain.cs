@@ -175,6 +175,8 @@ namespace Starfall.World
         }
 
         Body body; Material mat; Renderer baseSphere; Transform holder;
+        public Body PlanetBody => body; public Material ChunkMaterial => mat; public Renderer BaseSphere => baseSphere;   // for Explore.OrbitDetail
+        public static IReadOnlyList<PlanetLod> All => all;
         readonly Node[] roots = new Node[6];
         static readonly Vector3[] faceN = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
         static readonly Vector3[] faceA = { Vector3.forward, Vector3.back, Vector3.right, Vector3.right, Vector3.left, Vector3.right };

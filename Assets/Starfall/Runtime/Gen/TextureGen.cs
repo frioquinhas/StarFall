@@ -34,6 +34,33 @@ namespace Starfall.Gen
         };
 
         // Equirectangular maps. Mask holds metallic (R), occlusion (G), detail (B), smoothness (A) for the HDRP mask map.
+        // Cloud weather pattern from Pedro's map (Resources/Starfall/Planets/NuvensMapa), sampled on worker threads:
+        // load it on the main thread first (LoadCloudMap). Each planet takes it shifted and mirrored by its seed.
+        static float[] cloudMap; static int cloudW, cloudH;
+        public static void LoadCloudMap()
+        {
+            if (cloudMap != null) return;
+            try
+            {
+                var t = Resources.Load<Texture2D>("Starfall/Planets/NuvensMapa");
+                if (t == null) return;
+                if (!t.isReadable)
+                {
+                    // imported before its import settings existed: copy it through the GPU
+                    var rt = RenderTexture.GetTemporary(t.width, t.height, 0, RenderTextureFormat.ARGB32);
+                    Graphics.Blit(t, rt); var prev = RenderTexture.active; RenderTexture.active = rt;
+                    var copy = new Texture2D(t.width, t.height, TextureFormat.RGBA32, false);
+                    copy.ReadPixels(new Rect(0, 0, t.width, t.height), 0, 0); copy.Apply(false);
+                    RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+                    t = copy;
+                }
+                var px = t.GetPixels32(); cloudW = t.width; cloudH = t.height;
+                var m = new float[px.Length]; for (int i = 0; i < px.Length; i++) m[i] = px[i].r / 255f;
+                cloudMap = m;
+            }
+            catch (Exception e) { Debug.LogWarning("[Starfall] mapa de nuvens: " + e.Message); }
+        }
+
         public static PlanetPixels PlanetSync(string seed, PlanetInfo P, int W = 1024)
         {
             int H = W / 2;
@@ -49,6 +76,8 @@ namespace Starfall.Gen
             bool volcanic = P.Type == PlanetType.Vulcanico, gas = P.Type == PlanetType.Gasoso;
             if (volcanic) px.Emissive = new Color32[W * H];
             if (T.Clouds > 0) px.Clouds = new Color32[W * H];
+            var cmap = cloudMap; var crng = Rng.Stream(seed, "cloudmap" + P.Index);
+            float cOff = crng.Next(); bool cFlipU = crng.Chance(.5f), cFlipV = crng.Chance(.5f);
 
             Parallel.For(0, H, y =>
             {
@@ -89,6 +118,14 @@ namespace Starfall.Gen
                         // patchy, crisp-edged cumulus (from orbit the old soft x3 ramp read as one cream sheet) in a
                         // slightly grey white that the HDR sun can't clip
                         float a = Mathf.Clamp01((v - (1 - T.Clouds * .8f)) * 7);
+                        if (cmap != null)
+                        {
+                            // real weather swirls, shifted and mirrored per planet, over the procedural patches
+                            float mu = x / (float)W + cOff; if (cFlipU) mu = -mu; mu -= Mathf.Floor(mu);
+                            float mv = y / (float)H; if (cFlipV) mv = 1 - mv;
+                            float w = cmap[Math.Min(cloudH - 1, (int)(mv * cloudH)) * cloudW + Math.Min(cloudW - 1, (int)(mu * cloudW))];
+                            a = Mathf.Clamp01(Mathf.Max(a * .6f, w * 1.15f * Mathf.Clamp01(T.Clouds * 2f)));
+                        }
                         px.Clouds[o] = C(215, 218, 225, a * 225);
                     }
                 }

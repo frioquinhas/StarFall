@@ -13,7 +13,7 @@ namespace Starfall.EditorTools
             var ti = (TextureImporter)assetImporter;
             ti.mipmapEnabled = true; ti.anisoLevel = 8;
             if (assetPath.Contains("DetalheOrbita")) { ti.sRGBTexture = false; ti.wrapMode = TextureWrapMode.Repeat; ti.maxTextureSize = 1024; }
-            if (assetPath.Contains("NuvensMapa")) { ti.wrapModeU = TextureWrapMode.Repeat; ti.wrapModeV = TextureWrapMode.Clamp; ti.maxTextureSize = 2048; }
+            if (assetPath.Contains("NuvensMapa")) { ti.isReadable = true; ti.textureCompression = TextureImporterCompression.Uncompressed; ti.wrapModeU = TextureWrapMode.Repeat; ti.wrapModeV = TextureWrapMode.Clamp; ti.maxTextureSize = 2048; }
         }
     }
 }

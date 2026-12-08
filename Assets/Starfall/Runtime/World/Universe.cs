@@ -76,6 +76,7 @@ namespace Starfall.World
             Status = "A pintar a nebulosa…"; Progress = .02f;
             const int skySize = 1024;
             var skyTask = Task.Run(() => TextureGen.SkyFacesSync(Sys, skySize));
+            TextureGen.LoadCloudMap();   // main thread: the workers sample it
             var planetTasks = new List<Task<PlanetPixels>>();
             foreach (var p in Sys.Planets) { var pp = p; planetTasks.Add(Task.Run(() => TextureGen.PlanetSync(seed, pp, pp.Type == PlanetType.Gasoso ? 2048 : 1024))); }
             while (!skyTask.IsCompleted) { yield return null; }
