@@ -106,6 +106,15 @@ Shader "Starfall/Atmosphere"
         float3 trans = exp(-odView);
         float alpha = dot(trans, float3(0.3333, 0.3333, 0.3334));
         if (!sky) { col *= 0.45; alpha = lerp(1.0, alpha, 0.45); }   // moderate haze on ground: the look pass adds its own
+        if (sky)
+        {
+            // only rays that dip into the low, dense air glow; a camera high in the thin upper shell (ships in orbit)
+            // must not see a flat veil over the whole of space
+            float tc = clamp(-dot(o, d), t0, t1);
+            float hmin = length(o + d * tc) - rp;
+            float keep = 1.0 - smoothstep(0.22, 0.55, hmin);
+            col *= keep; alpha = lerp(1.0, alpha, keep);
+        }
         return float4(col, alpha);
     }
     ENDHLSL
